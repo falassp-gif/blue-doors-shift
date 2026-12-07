@@ -1,0 +1,9 @@
+{
+  "version": "0.8.1",
+  "min": "0.8",
+  "server": "0.8.1",
+  "date": "2026-12-08",
+  "notes": "Jam event bisa diubah per orang per tanggal. Lembur bisa di awal, akhir, atau keduanya. Update otomatis dari GitHub.",
+  "apk": "https://raw.githubusercontent.com/falassp-gif/blue-doors-shift/main/apk/BlueDoorsShift-v0.8.1.apk",
+  "web": "web/Index.html"
+}
