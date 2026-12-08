@@ -1,5 +1,8 @@
 # Catatan rilis
 
+## Server 0.8.4 — 2026-12-09
+- Tab bulan baru di spreadsheet Tampilan tidak lagi gagal di langkah "freeze" (baris judul digabung).
+
 ## 0.9 (aplikasi) + server 0.8.3 — 2026-12-08
 - Android: tampilan terbaru diunduh otomatis dari repo ini (`apk/ui.html`), tanpa install ulang APK. Install APK 0.9 sekali saja.
 - `shell` di version.json = versi APK minimal. APK baru hanya diminta bila angka ini naik.

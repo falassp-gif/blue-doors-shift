@@ -1,5 +1,5 @@
 /**
- * BLUE DOORS SHIFT v0.8.3 — Server Google Apps Script
+ * BLUE DOORS SHIFT v0.8.4 — Server Google Apps Script
  * Cara pakai singkat:
  *  1. Tempel seluruh kode ini di Ekstensi > Apps Script (ganti isi Code.gs).
  *  2. Pilih fungsi "setupBlueDoors" lalu klik Run (sekali saja).
@@ -56,7 +56,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.3';
+  var SERVER_VERSION = '0.8.4';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -983,7 +983,7 @@ function bdWriteView(sh, fresh, P) {
   sh.getRange(1, 1, 1, W).merge();
   P.borders.forEach(function (b) { sh.getRange(b[0], b[1], b[2], b[3]).setBorder(true, true, true, true, true, true); });
   sh.getRange(f + 1, 2).setHorizontalAlignment('left');
-  if (fresh) { sh.setColumnWidth(1, 96); sh.setColumnWidths(2, 16, 46); sh.setColumnWidths(18, 4, 58); sh.setColumnWidths(4, 1, 46); sh.setFrozenColumns(1); sh.setTabColor('#2B50A8'); }
+  if (fresh) { sh.setColumnWidth(1, 96); sh.setColumnWidths(2, 16, 46); sh.setColumnWidths(18, 4, 58); sh.setColumnWidths(4, 1, 46); sh.setTabColor('#2B50A8'); }   // tanpa freeze: baris judul digabung A:U
 }
 
 /* =====================================================================
