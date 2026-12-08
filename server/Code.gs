@@ -1,5 +1,5 @@
 /**
- * BLUE DOORS SHIFT v0.8.1 — Server Google Apps Script
+ * BLUE DOORS SHIFT v0.8.2 — Server Google Apps Script
  * Cara pakai singkat:
  *  1. Tempel seluruh kode ini di Ekstensi > Apps Script (ganti isi Code.gs).
  *  2. Pilih fungsi "setupBlueDoors" lalu klik Run (sekali saja).
@@ -56,7 +56,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.1';
+  var SERVER_VERSION = '0.8.2';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -923,7 +923,7 @@ SheetDB.prototype.renderView = function (ym, noMirror) {
     for (var i = 0; i < all.length; i++) if (all[i].getName() === ym) idx = i + 1;
     sh = this.ss.insertSheet(name, idx); fresh = true;
   }
-  var W = 21, BLUE = '#C9D7F5', GREY = '#BDBDBD', rows = [], bg = [], fc = [], fw = [], borders = [];
+  var W = 21, BLUE = '#C9D7F5', GREY = '#BDBDBD', rows = [], bg = [], fc = [], fw = [], borders = [], map = [];
   function line(fill) { var v = [], b = [], c = [], w = []; for (var k = 0; k < W; k++) { v.push(''); b.push(fill || '#ffffff'); c.push('#000000'); w.push('normal'); } rows.push(v); bg.push(b); fc.push(c); fw.push(w); return rows.length - 1; }
   var t = line(BLUE); rows[t][0] = 'SCHEDULE ' + MS_UP[m - 1] + ' ' + y + ' BLUE DOORS SURABAYA'; fw[t][0] = 'bold';
   function block(d1, d2, total) {
@@ -940,6 +940,7 @@ SheetDB.prototype.renderView = function (ym, noMirror) {
     var first = rows.length;
     users.forEach(function (u) {
       var r = line(), row = ctx.months[ym][u.username] || {};
+      map.push([r + 1, u.username, d1, d2]);
       rows[r][0] = String(u.nama).toUpperCase(); fw[r][0] = 'bold';
       for (var d = d1; d <= d2; d++) {
         var cc = 1 + d - d1, code = row[d] || '', e = li[u.username + '|' + BD.dstr(y, m, d)], col = CODE_COLORS[code];
@@ -963,10 +964,11 @@ SheetDB.prototype.renderView = function (ym, noMirror) {
     [1, 3, 7, 9].forEach(function (c) { fw[r][c] = 'bold'; });
   });
   borders.push([lgStart + 1, 2, 7, 4], [lgStart + 1, 8, 7, 4]);
-  var f = line(); rows[f][1] = 'Tab ini dibuat otomatis dari tab ' + ym + ' dan tab Lembur. Edit jadwal di tab ' + ym + ' atau di aplikasi. "+2" = lembur tambahan 2 jam. LEMBUR dalam jam.'; fc[f][1] = '#666666';
+  var f = line(); rows[f][1] = 'Kode shift bisa diketik langsung di tabel ini (AM, MD1, MD2, MD, PM, EV, O, I, OFF, X = Request off; hapus = kosong). Lembur diatur di aplikasi. "+2" = lembur tambahan 2 jam. LEMBUR dalam jam.'; fc[f][1] = '#666666';
   var H = rows.length;
   var pack = { rows: rows, bg: bg, fc: fc, fw: fw, borders: borders, f: f, W: W };
   bdWriteView(sh, fresh, pack);
+  try { PropertiesService.getScriptProperties().setProperty('BD_MAP_' + ym, JSON.stringify(map)); } catch (x) {}
   if (!noMirror) bdMirrorView(ym, y, m, pack);
 };
 
@@ -1002,7 +1004,7 @@ function bdMirrorView(ym, y, m, P) {
       sh.setHiddenGridlines(true);
       ms.getSheets().forEach(function (s) { if (!bdMirrorKey(s.getName()) && s.getLastRow() === 0 && ms.getSheets().length > 1) ms.deleteSheet(s); });
     }
-    if (P.f !== undefined) P.rows[P.f][1] = 'Diperbarui otomatis dari aplikasi Blue Doors Shift · ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') + ' WIB. "+2" = lembur tambahan 2 jam. LEMBUR dalam jam.';
+    if (P.f !== undefined) P.rows[P.f][1] = 'Sinkron dua arah dengan aplikasi Blue Doors Shift · ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') + ' WIB. Ketik kode shift langsung di tabel (AM, MD1, MD2, MD, PM, EV, O, I, OFF, X = Request off; hapus = kosong). Lembur diatur di aplikasi. "+2" = lembur 2 jam.';
     bdWriteView(sh, fresh, P);
   } catch (x) { try { PropertiesService.getScriptProperties().setProperty('BD_MIRROR_ERR', String(x && x.message || x)); } catch (y2) {} }
 }
@@ -1011,13 +1013,13 @@ function menuHubungkanTampilan() {
   var r = ui.prompt('Hubungkan spreadsheet Tampilan', (cur ? 'Sekarang terhubung ke ID: ' + cur + '\n\n' : '') + 'Tempel link spreadsheet ke-2 (yang hanya untuk tampilan). Kosongkan lalu OK untuk memutus.', ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
   var t = r.getResponseText().trim(), pr = PropertiesService.getScriptProperties();
-  if (!t) { pr.deleteProperty('BD_MIRROR_ID'); ui.alert('Spreadsheet Tampilan diputus. Spreadsheet ke-2 tidak lagi diperbarui.'); return; }
+  if (!t) { pr.deleteProperty('BD_MIRROR_ID'); bdEnsureMirrorTrigger(); ui.alert('Spreadsheet Tampilan diputus. Spreadsheet ke-2 tidak lagi diperbarui.'); return; }
   var mm = t.match(/\/d\/([\w-]{20,})/), id = mm ? mm[1] : t;
   if (id === SpreadsheetApp.getActiveSpreadsheet().getId()) { ui.alert('Itu spreadsheet ini sendiri. Buat/pakai spreadsheet lain untuk Tampilan.'); return; }
   try { var ms = SpreadsheetApp.openById(id); } catch (x) { ui.alert('Spreadsheet tidak bisa dibuka. Pastikan link benar dan Anda pemiliknya / editor.'); return; }
-  pr.setProperty('BD_MIRROR_ID', id); pr.deleteProperty('BD_MIRROR_ERR');
+  pr.setProperty('BD_MIRROR_ID', id); pr.deleteProperty('BD_MIRROR_ERR'); pr.setProperty('BD_MAIN_ID', SpreadsheetApp.getActiveSpreadsheet().getId()); bdEnsureMirrorTrigger();
   bdRefreshAllViews();
-  ui.alert('Terhubung ke "' + ms.getName() + '".\nSemua bulan sudah dikirim. Selanjutnya diperbarui otomatis (± 5 menit setelah ada perubahan).');
+  ui.alert('Terhubung ke "' + ms.getName() + '".\nSemua bulan sudah dikirim. Selanjutnya diperbarui otomatis (± 1 menit setelah ada perubahan).\nKode shift juga bisa diketik langsung di spreadsheet ke-2, dan akan masuk ke aplikasi.');
 }
 
 /* =====================================================================
@@ -1060,12 +1062,71 @@ function menuCekGitHub() {
   } catch (x) { ui.alert('Belum bisa mengecek GitHub: ' + (x && x.message || x)); }
 }
 
+/* =====================================================================
+ * Edit langsung di tabel Tampilan (tab "Tampilan YYYY-MM" di spreadsheet ini,
+ * atau tab "DES 2026" dkk. di spreadsheet Tampilan ke-2) → masuk ke database & aplikasi.
+ * ===================================================================== */
+var BD_ALIAS = { 'LIBUR': 'OFF', 'RO': 'X', 'REQUEST OFF': 'X', 'REQ OFF': 'X', 'OFFICE': 'O', 'IZIN': 'I', 'EVENT': 'EV' };
+function bdParseCode(v) {
+  var t = String(v === undefined || v === null ? '' : v).toUpperCase().replace(/\s*\+\s*\d+\s*$/, '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  if (BD_ALIAS[t]) return BD_ALIAS[t];
+  return BD.CODES.indexOf(t) >= 0 && t !== 'C' ? t : null;
+}
+/** sh = sheet tabel yang diedit, range = sel yang diubah. Mengembalikan jumlah perubahan, null jika bukan area jadwal. */
+function bdViewEdit(db, ym, range) {
+  var map = JSON.parse(PropertiesService.getScriptProperties().getProperty('BD_MAP_' + ym) || '[]');
+  if (!map.length) return null;
+  var byRow = {}; map.forEach(function (x) { byRow[x[0]] = x; });
+  var r0 = range.getRow(), c0 = range.getColumn(), vals = range.getValues(), p = ym.split('-').map(Number);
+  var cur = db.month(ym), changes = [], bad = 0, touched = false;
+  for (var i = 0; i < vals.length && i < 200; i++) {
+    var mp = byRow[r0 + i]; if (!mp) continue;
+    for (var j = 0; j < vals[i].length && j < 31; j++) {
+      var col = c0 + j, d = mp[2] + col - 2;
+      if (col < 2 || d > mp[3]) continue;
+      touched = true;
+      var code = bdParseCode(vals[i][j]);
+      if (code === null) { bad++; continue; }
+      var old = ((cur[mp[1]] || {})[d]) || '';
+      if (code !== old) changes.push({ u: mp[1], d: d, code: code });
+    }
+  }
+  if (!touched) return null;
+  if (changes.length) db.lock(function () { db.setCells(ym, changes, db.users()); });
+  return { changed: changes.length, bad: bad };
+}
+function bdMainId() { try { return PropertiesService.getScriptProperties().getProperty('BD_MAIN_ID') || ''; } catch (x) { return ''; } }
+/** pemicu edit (installable) untuk spreadsheet Tampilan ke-2 */
+function bdMirrorOnEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    var sh = e.range.getSheet(), key = bdMirrorKey(sh.getName()); if (!key) return;
+    var ym = Math.floor(key / 100) + '-' + ('0' + (key % 100)).slice(-2);
+    var main = bdMainId() ? SpreadsheetApp.openById(bdMainId()) : SpreadsheetApp.getActiveSpreadsheet();
+    var db = new SheetDB(main), res = bdViewEdit(db, ym, e.range);
+    if (!res) return;
+    db.renderView(ym);   // warnai ulang tab Tampilan + spreadsheet ke-2 (kode salah dikembalikan)
+    if (res.bad) try { e.source.toast(res.bad + ' sel berisi kode yang tidak dikenal dan dikembalikan. Pakai: AM, MD1, MD2, MD, PM, EV, O, I, OFF, X.', 'Blue Doors', 6); } catch (x) {}
+  } catch (x) { try { PropertiesService.getScriptProperties().setProperty('BD_MIRROR_ERR', 'edit: ' + (x && x.message || x)); } catch (y) {} }
+}
+function bdEnsureMirrorTrigger() {
+  var pr = PropertiesService.getScriptProperties(), id = bdMirrorId(), cur = pr.getProperty('BD_MIRROR_TRG') || '';
+  try { if (!pr.getProperty('BD_MAIN_ID')) pr.setProperty('BD_MAIN_ID', SpreadsheetApp.getActiveSpreadsheet().getId()); } catch (x) {}
+  if (cur === id) return;
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'bdMirrorOnEdit') ScriptApp.deleteTrigger(t); });
+    if (id) ScriptApp.newTrigger('bdMirrorOnEdit').forSpreadsheet(id).onEdit().create();
+    if (id) pr.setProperty('BD_MIRROR_TRG', id); else pr.deleteProperty('BD_MIRROR_TRG');
+  } catch (x) {}
+}
+
 /* ---- tab Tampilan diperbarui di belakang layar supaya simpan dari aplikasi tetap cepat ---- */
 SheetDB.prototype.markView = function (ym) {
   try { var pr = PropertiesService.getScriptProperties(), s = pr.getProperty('BD_VIEW_DIRTY') || ''; if (s.split(',').indexOf(ym) < 0) pr.setProperty('BD_VIEW_DIRTY', (s ? s + ',' : '') + ym); bdEnsureTrigger(); } catch (x) {}
 };
 function bdRefreshViews() {
-  bdEnsureTrigger();
+  bdEnsureTrigger(); bdEnsureMirrorTrigger();
   var pr = PropertiesService.getScriptProperties(), s = pr.getProperty('BD_VIEW_DIRTY') || '';
   if (!s) return; pr.deleteProperty('BD_VIEW_DIRTY');
   var db = new SheetDB(SpreadsheetApp.getActiveSpreadsheet()), t0 = Date.now(), left = [];
@@ -1173,6 +1234,10 @@ function onEdit(e) {
     // onEdit (simple trigger) tidak boleh membuka spreadsheet lain: tab Tampilan di sini langsung diperbarui,
     // spreadsheet Tampilan ke-2 menyusul lewat pembaruan otomatis 5 menit (markView).
     if (/^\d{4}-\d{2}$/.test(n)) { db.renderView(n, true); db.markView(n); }
+    else if (n.indexOf(VIEW_PREFIX) === 0 && /^\d{4}-\d{2}$/.test(n.slice(VIEW_PREFIX.length))) {
+      var ym = n.slice(VIEW_PREFIX.length), res = bdViewEdit(db, ym, e.range);
+      if (res) { db.renderView(ym, true); if (res.bad) try { sh.getParent().toast(res.bad + ' sel berisi kode yang tidak dikenal dan dikembalikan.', 'Blue Doors', 5); } catch (x) {} }
+    }
     else if (n === TAB_OT || n === TAB_HOL || n === TAB_EV) {
       var v = sh.getRange(e.range.getRow(), 1).getValue(), s = db.str(v);
       if (/^\d{4}-\d{2}/.test(s)) { db.renderView(s.slice(0, 7), true); db.markView(s.slice(0, 7)); }

@@ -1,5 +1,9 @@
 # Catatan rilis
 
+## Server 0.8.2 — 2026-12-08
+- Edit dua arah: kode shift yang diketik di spreadsheet Tampilan (ke-2) atau tab "Tampilan YYYY-MM" langsung masuk ke database dan aplikasi.
+- Kode salah dikembalikan otomatis. Lembur tetap diatur di aplikasi.
+
 ## 0.8.1 — 2026-12-08
 - Update otomatis dari GitHub (Android, web, pemberitahuan Code.gs untuk Super Admin).
 - Menu spreadsheet baru: **Blue Doors → Cek update dari GitHub**.
