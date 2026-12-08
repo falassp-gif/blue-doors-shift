@@ -9,14 +9,16 @@ Aplikasi (Android, iPhone/web) mengecek `version.json` di repo ini secara otomat
 |---|---|
 | `version.json` | Versi terbaru, versi minimal, catatan rilis, link APK |
 | `apk/BlueDoorsShift-vX.apk` | Aplikasi Android (`BlueDoorsShift-latest.apk` = selalu yang terbaru) |
+| `apk/ui.html` | Tampilan aplikasi Android, diunduh otomatis oleh APK 0.9+ |
 | `web/Index.html` | Tampilan web untuk iPhone/browser, dipakai otomatis oleh server |
 | `server/Code.gs` | Kode server Google Apps Script (salin manual ke Apps Script bila versinya naik) |
 
 ## Cara kerja update
 
-- **Android** — saat dibuka (dan tiap 3 jam), aplikasi membaca `version.json`.
-  Jika ada versi baru, muncul jendela **Update aplikasi** dengan tombol *Download*.
-  Jika versi terpasang di bawah `min`, aplikasi terkunci sampai diupdate.
+- **Android (APK 0.9+)** — saat dibuka, aplikasi membaca `version.json` dan mengunduh `apk/ui.html` versi baru
+  sendiri, lalu menawarkan *Muat ulang*. Tidak perlu install APK lagi, kecuali `shell` di version.json naik.
+  Jika tampilan baru gagal menyala 2×, aplikasi kembali ke versi bawaan APK.
+- **Android lama (≤ 0.8.1)** — muncul jendela **Update aplikasi** dengan tombol *Download* APK.
 - **iPhone / web** — server Apps Script mengambil `web/Index.html` terbaru dari repo ini
   (dicache ±30 menit). Tidak perlu deploy ulang. Jika `server` di `version.json` lebih tinggi
   dari versi Code.gs yang terpasang, server tetap memakai Index.html lama sampai Code.gs diupdate.

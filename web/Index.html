@@ -443,7 +443,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.1';
+  var SERVER_VERSION = '0.8.3';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -967,7 +967,7 @@ function bdSeedData(seed, rand, today) {
 <script>
 /* ================== KONFIG ================== */
 const SEED3 = {"users":[{"username":"aditya","nama":"Aditya","kode":"AD","kelas":"Full Time","role":"Admin"},{"username":"ashari","nama":"Ashari","kode":"AS","kelas":"Full Time","role":"Super Admin"},{"username":"ananda","nama":"Ananda","kode":"AN","kelas":"Full Time","role":"Admin"},{"username":"wawan","nama":"Wawan","kode":"WA","kelas":"Full Time","role":"Admin"},{"username":"salfa","nama":"Salfa","kode":"SA","kelas":"Full Time","role":"Member"},{"username":"dinda","nama":"Dinda","kode":"DI","kelas":"Full Time","role":"Member"},{"username":"nathan","nama":"Nathan","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"naufal","nama":"Naufal","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"asrori","nama":"Asrori","kode":"AS","kelas":"Casual","role":"Member"},{"username":"ci","nama":"CI","kode":"CI","kelas":"Casual","role":"Member"},{"username":"da","nama":"DA","kode":"DA","kelas":"Casual","role":"Member"}],"months":{"2026-11":{"aditya":{"1":"AM","2":"AM","3":"AM","4":"O","5":"MD1","6":"AM","7":"OFF","8":"MD","9":"MD2","10":"MD2","11":"O","12":"OFF","13":"PM","14":"PM","15":"PM","16":"PM","17":"PM","18":"O","19":"OFF","20":"OFF","21":"AM","22":"AM","23":"AM","24":"MD1","25":"O","26":"OFF","27":"AM","28":"AM","29":"AM","30":"AM"},"ashari":{"1":"AM","2":"MD1","3":"OFF","4":"AM","5":"PM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"PM","13":"MD","14":"AM","15":"AM","16":"OFF","17":"AM","18":"PM","19":"PM","20":"OFF","21":"MD","22":"MD","23":"PM","24":"MD2","25":"OFF","26":"MD1","27":"PM","28":"PM","29":"PM","30":"OFF"},"ananda":{"1":"MD","2":"OFF","3":"MD1","4":"PM","5":"PM","6":"PM","7":"PM","8":"OFF","9":"AM","10":"MD1","11":"MD1","12":"MD1","13":"OFF","14":"AM","15":"AM","16":"AM","17":"X","18":"MD2","19":"MD2","20":"PM","21":"PM","22":"OFF","23":"AM","24":"AM","25":"AM","26":"AM","27":"EV","28":"MD","29":"MD","30":"OFF"},"wawan":{"1":"PM","2":"MD2","3":"MD2","4":"OFF","5":"AM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"AM","13":"AM","14":"AM","15":"AM","16":"AM","17":"PM","18":"OFF","19":"PM","20":"PM","21":"PM","22":"PM","23":"MD2","24":"OFF","25":"MD2","26":"MD2","27":"PM","28":"PM","29":"OFF","30":"PM"},"salfa":{"1":"PM","2":"PM","3":"OFF","4":"MD1","5":"AM","6":"AM","7":"AM","8":"AM","9":"MD1","10":"OFF","11":"PM","12":"PM","13":"PM","14":"PM","15":"PM","16":"OFF","17":"AM","18":"AM","19":"AM","20":"AM","21":"OFF","22":"AM","23":"AM","24":"AM","25":"AM","26":"AM","27":"X","28":"X","29":"PM","30":"MD2"},"dinda":{"1":"X","2":"X","3":"PM","4":"MD2","5":"MD2","6":"MD","7":"MD","8":"OFF","9":"I","10":"I","11":"MD2","12":"MD2","13":"PM","14":"OFF","15":"MD","16":"MD2","17":"MD2","18":"PM","19":"X","20":"MD","21":"AM","22":"PM","23":"PM","24":"PM","25":"PM","26":"OFF","27":"AM","28":"AM","29":"PM","30":"PM"},"nathan":{"1":"X","2":"OFF","3":"OFF","4":"OFF","5":"OFF","6":"OFF","7":"AM","8":"AM","9":"PM","10":"PM","11":"PM","12":"OFF","13":"AM","14":"MD","15":"X","16":"MD1","17":"MD1","18":"MD1","19":"MD1","20":"AM","21":"OFF","22":"AM","23":"OFF","24":"OFF","25":"MD1","26":"OFF","27":"AM","28":"AM","29":"AM","30":"MD1"},"naufal":{"1":"AM","2":"AM","3":"AM","4":"AM","5":"OFF","6":"AM","7":"AM","8":"AM","9":"AM","10":"OFF","11":"OFF","12":"AM","13":"AM","14":"PM","15":"PM","16":"PM","17":"OFF","18":"AM","19":"AM","20":"AM","21":"AM","22":"PM","23":"OFF","24":"PM","25":"PM","26":"PM","27":"EV","28":"OFF","29":"AM","30":"AM"},"da":{"1":"PM"},"ci":{"2":"PM","3":"PM","4":"PM","8":"PM","9":"PM"},"asrori":{"10":"PM","20":"PM","21":"PM","26":"PM","27":"PM","28":"PM"}}}};
-const APP_VERSION = '0.8.1';
+const APP_VERSION = '0.9';
 const DEFAULT_URL = '__SERVER_URL__'.indexOf('__') === 0 ? '' : '__SERVER_URL__';
 const K_CFG='bd_cfg_v3',K_SES='bd_session_v3',K_CACHE='bd_cache_v3',K_MOCK='bd_mock_v3';
 function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
@@ -1125,22 +1125,32 @@ async function ghCheck(force){
 function updInfo(){const a=UPD||(D&&D.rules&&D.rules.app)||{},g=GH||{};
   const gl=g.version||'',latest=maxV(a.latest,gl),fromGh=gl&&latest===gl&&g.apk;
   return {latest,min:maxV(a.min,g.min),url:fromGh?g.apk:(a.url||g.apk||''),notes:(fromGh?g.notes:a.notes)||a.notes||g.notes||'',server:g.server||'',serverUrl:g.server?GH_RAW+'server/Code.gs':'',src:fromGh?'GitHub':'Super Admin'};}
+const SHELL=(window.AndroidNet&&AndroidNet.shell)?+AndroidNet.shell():(window.AndroidNet?1:0);
+/* dipanggil APK (shell 2+) setelah mengecek GitHub: tampilan baru sudah diunduh */
+window.onUiUpdate=function(msg,manual){
+  if(/^ready:/.test(msg)){const v=msg.slice(6);
+    openSheet(`<div style="text-align:center;padding:6px 0 4px"><div style="font-size:40px">✨</div><h4>Versi ${esc(v)} siap</h4><p class="muted" style="font-size:13px;margin:6px 0 12px">Update sudah terunduh otomatis. Muat ulang untuk memakainya (data &amp; login tetap).</p></div>
+    <button class="btn" id="uiGo">Muat ulang sekarang</button><button class="btn ghost" style="margin-top:10px" onclick="closeSheet()">Nanti (otomatis saat aplikasi dibuka lagi)</button>`);
+    $('#uiGo').onclick=async()=>{try{if(pending.length)await flushCells();}catch(e){}AndroidNet.reloadUi();};}
+  else if(manual)toast(msg==='latest'?'Aplikasi sudah versi terbaru':msg==='shell'?'Perlu install APK baru (lihat Update aplikasi)':'Belum bisa mengecek update');
+};
 async function ghAuto(){
   await ghCheck(false);const u=updInfo(),web=CFG.url==='gas';
+  if(SHELL>=2){const need=(GH&&+GH.shell)||1;if(need>SHELL&&u.url){if(u.min&&BD.cmpVer(APP_VERSION,u.min)<0)showUpdate(u,'');else if(load('bd_gh_seen')!==u.latest){store('bd_gh_seen',u.latest);setTimeout(updateInfo,600);}}return;}
   if(u.min&&BD.cmpVer(APP_VERSION,u.min)<0){if(web){if(!sessionStorage.getItem('bd_rl_'+u.min)){sessionStorage.setItem('bd_rl_'+u.min,'1');location.reload();}}else showUpdate(u,'');return;}
   if(!web&&u.latest&&BD.cmpVer(APP_VERSION,u.latest)<0&&load('bd_gh_seen')!==u.latest){store('bd_gh_seen',u.latest);setTimeout(updateInfo,600);}
 }
 function updateInfo(){
   const u=updInfo(),web=CFG.url==='gas',newer=u.latest&&BD.cmpVer(APP_VERSION,u.latest)<0;
-  openSheet(`<h4>Update aplikasi</h4><p class="muted" style="font-size:13px;margin:2px 0 12px">Versi terpasang: <b>${APP_VERSION}</b>${web?' (web, selalu versi terbaru dari server)':' (Android)'}</p>
+  openSheet(`<h4>Update aplikasi</h4><p class="muted" style="font-size:13px;margin:2px 0 12px">Versi terpasang: <b>${APP_VERSION}</b>${web?' (web, selalu versi terbaru dari server)':SHELL>=2?' (Android · update otomatis)':' (Android)'}</p>
   <div class="pv" style="justify-content:space-between;text-align:left"><div><b>Versi terbaru</b>${esc(u.latest||'belum diatur')}${u.latest?` <small class="muted">· ${u.src}</small>`:''}</div><div><b>Versi minimal</b>${esc(u.min||'-')}</div></div>
   ${u.notes?`<div class="banner blue">Yang baru: ${esc(u.notes)}</div>`:''}
   ${isSA()&&u.server&&D&&D.srv&&BD.cmpVer(D.srv,u.server)<0?`<div class="banner"><span>Server (Code.gs) masih versi <b>${esc(D.srv)}</b>. Versi <b>${esc(u.server)}</b> tersedia di GitHub. <a href="#" id="uSrv">Buka Code.gs terbaru</a>, lalu ganti isi Code.gs di Apps Script.</span></div>`:''}
-  ${newer&&!web&&u.url?'<button class="btn" id="uDl">Download versi '+esc(u.latest)+'</button>':`<div class="banner blue">${web?'Versi web otomatis terbaru. Jika tampilan belum berubah, tutup lalu buka lagi.':newer?'Versi baru tersedia. Minta link APK ke Super Admin.':'Aplikasi Anda sudah versi terbaru.'}</div>`}
+  ${newer&&!web&&u.url&&(SHELL<2||((GH&&+GH.shell)||1)>SHELL)?'<button class="btn" id="uDl">Download versi '+esc(u.latest)+'</button>':`<div class="banner blue">${!web&&SHELL>=2&&newer?'Versi baru sedang diunduh otomatis. Tekan Cek update, lalu Muat ulang.':web?'Versi web otomatis terbaru. Jika tampilan belum berubah, tutup lalu buka lagi.':newer?'Versi baru tersedia. Minta link APK ke Super Admin.':'Aplikasi Anda sudah versi terbaru.'}</div>`}
   <button class="btn ghost" style="margin-top:10px" id="uChk">Cek update</button>
   ${isSA()?'<button class="btn ghost" style="margin-top:10px" id="uSet">Atur update (Super Admin)</button>':''}`);
   const dl=$('#uDl');if(dl)dl.onclick=()=>openExt(dlLink(u.url));
-  $('#uChk').onclick=async()=>{try{const x=await api('ping');UPD=x.update||{};try{await ghCheck(true);}catch(e){toast('GitHub belum bisa dicek: '+e.message);}closeSheet();updateInfo();}catch(e){toast('Tidak bisa terhubung: '+e.message);}};
+  $('#uChk').onclick=async()=>{if(SHELL>=2)AndroidNet.checkUi();try{const x=await api('ping');UPD=x.update||{};try{await ghCheck(true);}catch(e){toast('GitHub belum bisa dicek: '+e.message);}closeSheet();updateInfo();}catch(e){toast('Tidak bisa terhubung: '+e.message);}};
   const sv=$('#uSrv');if(sv)sv.onclick=e=>{e.preventDefault();openExt(GH_PAGE+'/blob/main/server/Code.gs');};
   const us=$('#uSet');if(us)us.onclick=()=>{closeSheet();setTimeout(updateForm,250);};
 }
@@ -1909,6 +1919,7 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on
 window.onBack=function(){if($('#sheet').classList.contains('on')){if($('#sheet').dataset.force)return true;closeSheet();return true;}
   if($('#app').classList.contains('on')&&ui.view!==navList()[0]){go(navList()[0]);return true;}return false;};
 window.addEventListener('pagehide',()=>{if(pending.length)flushCells();});
+try{if(window.AndroidNet&&AndroidNet.bootOk)setTimeout(()=>AndroidNet.bootOk(),1500);}catch(e){}
 </script>
 </body>
 </html>

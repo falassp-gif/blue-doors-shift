@@ -1,5 +1,10 @@
 # Catatan rilis
 
+## 0.9 (aplikasi) + server 0.8.3 — 2026-12-08
+- Android: tampilan terbaru diunduh otomatis dari repo ini (`apk/ui.html`), tanpa install ulang APK. Install APK 0.9 sekali saja.
+- `shell` di version.json = versi APK minimal. APK baru hanya diminta bila angka ini naik.
+- Server 0.8.3: edit di spreadsheet Tampilan tetap masuk walau tab belum digambar ulang.
+
 ## Server 0.8.2 — 2026-12-08
 - Edit dua arah: kode shift yang diketik di spreadsheet Tampilan (ke-2) atau tab "Tampilan YYYY-MM" langsung masuk ke database dan aplikasi.
 - Kode salah dikembalikan otomatis. Lembur tetap diatur di aplikasi.

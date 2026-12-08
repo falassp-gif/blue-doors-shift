@@ -1,9 +1,11 @@
 {
-  "version": "0.8.1",
-  "min": "0.8",
+  "version": "0.9",
+  "min": "0.9",
+  "shell": 2,
   "server": "0.8.2",
   "date": "2026-12-08",
-  "notes": "Server 0.8.2: kode shift bisa diketik langsung di spreadsheet Tampilan (ke-2) dan tab Tampilan, lalu masuk ke aplikasi. Sebelumnya: jam event per orang, lembur awal/akhir/keduanya.",
-  "apk": "https://raw.githubusercontent.com/falassp-gif/blue-doors-shift/main/apk/BlueDoorsShift-v0.8.1.apk",
+  "notes": "Update otomatis tanpa install ulang: mulai versi 0.9 aplikasi Android mengunduh tampilan terbaru sendiri. Install APK 0.9 sekali saja.",
+  "apk": "https://raw.githubusercontent.com/falassp-gif/blue-doors-shift/main/apk/BlueDoorsShift-v0.9.apk",
+  "ui": "apk/ui.html",
   "web": "web/Index.html"
 }

@@ -1,5 +1,5 @@
 /**
- * BLUE DOORS SHIFT v0.8.2 — Server Google Apps Script
+ * BLUE DOORS SHIFT v0.8.3 — Server Google Apps Script
  * Cara pakai singkat:
  *  1. Tempel seluruh kode ini di Ekstensi > Apps Script (ganti isi Code.gs).
  *  2. Pilih fungsi "setupBlueDoors" lalu klik Run (sekali saja).
@@ -56,7 +56,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.2';
+  var SERVER_VERSION = '0.8.3';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -1075,10 +1075,11 @@ function bdParseCode(v) {
 }
 /** sh = sheet tabel yang diedit, range = sel yang diubah. Mengembalikan jumlah perubahan, null jika bukan area jadwal. */
 function bdViewEdit(db, ym, range) {
-  var map = JSON.parse(PropertiesService.getScriptProperties().getProperty('BD_MAP_' + ym) || '[]');
+  var r0 = range.getRow(), c0 = range.getColumn(), vals = range.getValues();   // ambil isi dulu sebelum tab digambar ulang
+  var pr = PropertiesService.getScriptProperties(), map = JSON.parse(pr.getProperty('BD_MAP_' + ym) || '[]');
+  if (!map.length) { db.renderView(ym, true); map = JSON.parse(pr.getProperty('BD_MAP_' + ym) || '[]'); }   // peta baris belum ada → buat
   if (!map.length) return null;
   var byRow = {}; map.forEach(function (x) { byRow[x[0]] = x; });
-  var r0 = range.getRow(), c0 = range.getColumn(), vals = range.getValues(), p = ym.split('-').map(Number);
   var cur = db.month(ym), changes = [], bad = 0, touched = false;
   for (var i = 0; i < vals.length && i < 200; i++) {
     var mp = byRow[r0 + i]; if (!mp) continue;
