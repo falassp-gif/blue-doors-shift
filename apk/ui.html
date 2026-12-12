@@ -452,7 +452,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.3';
+  var SERVER_VERSION = '0.8.5';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -586,11 +586,16 @@ var BD = (function () {
       users: snap.users.map(publicUser), months: snap.months, holidays: snap.holidays,
       rules: snap.rules, requests: reqs, lembur: lembur, events: snap.events || [], srv: SERVER_VERSION
     };
-    var r = sha256(JSON.stringify(payload));
+    var r = this.revOf(me, payload);
     if (rev && rev === r) return { same: true, rev: r };
     payload.rev = r; return payload;
   };
 
+  /** revisi data untuk akun ini: murah (nomor revisi server) bila tersedia, kalau tidak hash isi */
+  Core.prototype.revOf = function (me, payload) {
+    if (this.db.revision) return 'r' + this.db.revision() + ':' + SERVER_VERSION + ':' + (rank(me.role) < 2 ? me.username : 'adm') + ':' + me.role + ':' + (me.mustChange ? 1 : 0);
+    return sha256(JSON.stringify(payload));
+  };
   Core.prototype.changePassword = function (me, req) {
     var self = this;
     return this.db.lock(function () {
@@ -620,9 +625,14 @@ var BD = (function () {
       if (!(d >= 1 && d <= n)) throw err('Tanggal tidak valid');
       return { u: c.u, d: d, code: code };
     });
-    var db = this.db;
-    db.lock(function () { db.setCells(ym, clean, users); });
-    return { saved: clean.length };
+    var db = this.db, self = this, base = String(req.base || ''), rev = null;
+    db.lock(function () {
+      // revisi baru dikirim balik hanya jika tidak ada perubahan lain sejak sinkron terakhir HP ini
+      var same = !!(db.revision && base && base === self.revOf(me, {}));
+      db.setCells(ym, clean, users);
+      if (same) rev = self.revOf(me, {});
+    });
+    return { saved: clean.length, rev: rev };
   };
 
   Core.prototype.setHoliday = function (me, req) {
@@ -976,7 +986,7 @@ function bdSeedData(seed, rand, today) {
 <script>
 /* ================== KONFIG ================== */
 const SEED3 = {"users":[{"username":"aditya","nama":"Aditya","kode":"AD","kelas":"Full Time","role":"Admin"},{"username":"ashari","nama":"Ashari","kode":"AS","kelas":"Full Time","role":"Super Admin"},{"username":"ananda","nama":"Ananda","kode":"AN","kelas":"Full Time","role":"Admin"},{"username":"wawan","nama":"Wawan","kode":"WA","kelas":"Full Time","role":"Admin"},{"username":"salfa","nama":"Salfa","kode":"SA","kelas":"Full Time","role":"Member"},{"username":"dinda","nama":"Dinda","kode":"DI","kelas":"Full Time","role":"Member"},{"username":"nathan","nama":"Nathan","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"naufal","nama":"Naufal","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"asrori","nama":"Asrori","kode":"AS","kelas":"Casual","role":"Member"},{"username":"ci","nama":"CI","kode":"CI","kelas":"Casual","role":"Member"},{"username":"da","nama":"DA","kode":"DA","kelas":"Casual","role":"Member"}],"months":{"2026-11":{"aditya":{"1":"AM","2":"AM","3":"AM","4":"O","5":"MD1","6":"AM","7":"OFF","8":"MD","9":"MD2","10":"MD2","11":"O","12":"OFF","13":"PM","14":"PM","15":"PM","16":"PM","17":"PM","18":"O","19":"OFF","20":"OFF","21":"AM","22":"AM","23":"AM","24":"MD1","25":"O","26":"OFF","27":"AM","28":"AM","29":"AM","30":"AM"},"ashari":{"1":"AM","2":"MD1","3":"OFF","4":"AM","5":"PM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"PM","13":"MD","14":"AM","15":"AM","16":"OFF","17":"AM","18":"PM","19":"PM","20":"OFF","21":"MD","22":"MD","23":"PM","24":"MD2","25":"OFF","26":"MD1","27":"PM","28":"PM","29":"PM","30":"OFF"},"ananda":{"1":"MD","2":"OFF","3":"MD1","4":"PM","5":"PM","6":"PM","7":"PM","8":"OFF","9":"AM","10":"MD1","11":"MD1","12":"MD1","13":"OFF","14":"AM","15":"AM","16":"AM","17":"X","18":"MD2","19":"MD2","20":"PM","21":"PM","22":"OFF","23":"AM","24":"AM","25":"AM","26":"AM","27":"EV","28":"MD","29":"MD","30":"OFF"},"wawan":{"1":"PM","2":"MD2","3":"MD2","4":"OFF","5":"AM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"AM","13":"AM","14":"AM","15":"AM","16":"AM","17":"PM","18":"OFF","19":"PM","20":"PM","21":"PM","22":"PM","23":"MD2","24":"OFF","25":"MD2","26":"MD2","27":"PM","28":"PM","29":"OFF","30":"PM"},"salfa":{"1":"PM","2":"PM","3":"OFF","4":"MD1","5":"AM","6":"AM","7":"AM","8":"AM","9":"MD1","10":"OFF","11":"PM","12":"PM","13":"PM","14":"PM","15":"PM","16":"OFF","17":"AM","18":"AM","19":"AM","20":"AM","21":"OFF","22":"AM","23":"AM","24":"AM","25":"AM","26":"AM","27":"X","28":"X","29":"PM","30":"MD2"},"dinda":{"1":"X","2":"X","3":"PM","4":"MD2","5":"MD2","6":"MD","7":"MD","8":"OFF","9":"I","10":"I","11":"MD2","12":"MD2","13":"PM","14":"OFF","15":"MD","16":"MD2","17":"MD2","18":"PM","19":"X","20":"MD","21":"AM","22":"PM","23":"PM","24":"PM","25":"PM","26":"OFF","27":"AM","28":"AM","29":"PM","30":"PM"},"nathan":{"1":"X","2":"OFF","3":"OFF","4":"OFF","5":"OFF","6":"OFF","7":"AM","8":"AM","9":"PM","10":"PM","11":"PM","12":"OFF","13":"AM","14":"MD","15":"X","16":"MD1","17":"MD1","18":"MD1","19":"MD1","20":"AM","21":"OFF","22":"AM","23":"OFF","24":"OFF","25":"MD1","26":"OFF","27":"AM","28":"AM","29":"AM","30":"MD1"},"naufal":{"1":"AM","2":"AM","3":"AM","4":"AM","5":"OFF","6":"AM","7":"AM","8":"AM","9":"AM","10":"OFF","11":"OFF","12":"AM","13":"AM","14":"PM","15":"PM","16":"PM","17":"OFF","18":"AM","19":"AM","20":"AM","21":"AM","22":"PM","23":"OFF","24":"PM","25":"PM","26":"PM","27":"EV","28":"OFF","29":"AM","30":"AM"},"da":{"1":"PM"},"ci":{"2":"PM","3":"PM","4":"PM","8":"PM","9":"PM"},"asrori":{"10":"PM","20":"PM","21":"PM","26":"PM","27":"PM","28":"PM"}}}};
-const APP_VERSION = '0.9';
+const APP_VERSION = '0.9.1';
 const DEFAULT_URL = '__SERVER_URL__'.indexOf('__') === 0 ? '' : '__SERVER_URL__';
 const K_CFG='bd_cfg_v3',K_SES='bd_session_v3',K_CACHE='bd_cache_v3',K_MOCK='bd_mock_v3';
 function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
@@ -1086,20 +1096,72 @@ const isAdmin=()=>rk()>=2, isSA=()=>rk()>=3;
 async function enterApp(mustChange){
   show('app');buildNav();go(isAdmin()?'home':'sched');
   if(mustChange)forceChange();
+  if(Q.length)await runQueue();
   await sync(true);
   if(!mustChange)ghAuto().catch(()=>{});
 }
 setInterval(()=>{if(SES&&SES.token)ghAuto().catch(()=>{});},3*3600e3);
-function logout(silent){SES=null;store(K_SES,null);D=null;store(K_CACHE,null);closeSheet(true);show('login');renderSrvLink();if(!silent)toast('Anda telah keluar');}
+function logout(silent){if(!silent){if(Q.length&&!confirm(Q.length+' perubahan belum terkirim (offline). Tetap keluar? Perubahan itu akan hilang.'))return;Q=[];saveQ();}SES=null;store(K_SES,null);D=null;store(K_CACHE,null);closeSheet(true);show('login');renderSrvLink();if(!silent)toast('Anda telah keluar');}
 
 /* ================== SINKRON ================== */
 let lastErr='';
 let syncing=false,pending=[],pendingYm=null,pendTimer=null,dirtyView=false;
-function setSync(s){const c=$('#syncChip');c.className='sync '+(s==='ok'?'':s);c.querySelector('span').textContent={ok:'Tersinkron',busy:'Sinkron…',off:'Offline',err:'Gagal'}[s];}
+function setSync(s){const c=$('#syncChip');if(!c)return;const n=(typeof Q!=='undefined'&&Q)?Q.length:0;
+  if(s==='ok'&&n)s='off';
+  c.className='sync '+(s==='ok'?'':s);c.querySelector('span').textContent=({ok:'Tersinkron',busy:'Menyimpan…',off:'Offline',err:'Gagal'}[s])+(n&&s!=='busy'?` · ${n} tertunda`:'');}
+
+/* ================== ANTREAN OFFLINE ==================
+   Semua perubahan disimpan dulu di HP (localStorage), lalu dikirim berurutan.
+   Jika jaringan putus, antrean tetap ada (juga setelah aplikasi ditutup) dan dikirim otomatis saat online lagi. */
+const K_Q='bd_queue_v1';
+let Q=load(K_Q)||[],qRun=null,qRetry=null;
+function saveQ(){store(K_Q,Q);}
+function isNetErr(e){return !(e&&e.isServer);}
+function enqueue(action,body){
+  const who=SES&&SES.me&&SES.me.username;
+  if(action==='saveCells'){const last=Q[Q.length-1];
+    if(last&&!last._sent&&last.action==='saveCells'&&last.body.ym===body.ym&&last.who===who){
+      const ch=last.body.changes.filter(c=>!body.changes.some(n=>n.u===c.u&&n.d===c.d));last.body.changes=ch.concat(body.changes);saveQ();return;}}
+  Q.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),action,body,who,t:Date.now()});saveQ();
+}
+function runQueue(){
+  if(qRun)return qRun;
+  qRun=(async()=>{let needSync=false,net=false;
+    try{
+      while(Q.length&&SES&&SES.token){
+        const it=Q[0];
+        if(it.who&&SES.me&&it.who!==SES.me.username){Q.shift();saveQ();continue;}
+        setSync('busy');it._sent=true;
+        let r;
+        try{r=await api(it.action,Object.assign({},it.body,it.action==='saveCells'?{base:D&&D.rev||''}:{}));}
+        catch(e){it._sent=false;net=true;break;}
+        if(!r.ok&&(r.code==='SESSION'||r.code==='UPDATE')){it._sent=false;break;}
+        Q.shift();saveQ();
+        if(!r.ok){toast(r.error||'Perubahan ditolak server');needSync=true;continue;}
+        if(it.action==='saveCells'&&r.rev&&D){D.rev=r.rev;store(K_CACHE,D);}else needSync=true;
+      }
+    }finally{qRun=null;}
+    if(net){setSync('off');clearTimeout(qRetry);qRetry=setTimeout(runQueue,15000);return;}
+    if(!Q.length){if(needSync)await sync(true);else setSync('ok');}
+  })();
+  return qRun;
+}
+/** kirim sekarang; jika jaringan putus → simpan di antrean HP dan terapkan di layar */
+async function apiQ(action,body,applyLocal){
+  try{const r=await api(action,body);if(r.ok)return r;return r;}
+  catch(e){enqueue(action,body);if(applyLocal)try{applyLocal();}catch(x){}
+    if(D)store(K_CACHE,D);setSync('off');clearTimeout(qRetry);qRetry=setTimeout(runQueue,15000);
+    return {ok:true,queued:true};}
+}
+window.addEventListener('online',()=>{if(Q.length)runQueue();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Q.length)runQueue();});
+setInterval(()=>{if(Q.length&&!qRun)runQueue();},20000);
 async function sync(force){
-  if(!SES||syncing)return;syncing=true;setSync('busy');
+  if(!SES||syncing)return;
+  if(Q.length){return runQueue();}
+  syncing=true;setSync('busy');
   try{const r=await api('sync',{rev:force?undefined:D&&D.rev});
-    if(pending.length){return;}
+    if(pending.length||Q.length){return;}
     if(!r.ok){lastErr=r.error||'Server menolak permintaan';setSync('err');if(force)toast('Gagal sinkron: '+lastErr);if(!D)render();return;}
     lastErr='';
     if(!r.same){D=r;if(r.rules&&r.rules.app)UPD=r.rules.app;store(K_CACHE,D);SES.me=r.me;store(K_SES,SES);buildNav();safeRender();if(r.mustChange&&!$('#sheet').dataset.force)forceChange();}
@@ -1501,11 +1563,11 @@ function bindXL(){
   };
 }
 function setCell(u,d,code){
-  const k=ui.ym;if(pending.length&&pendingYm!==k)flushCells();
+  const k=ui.ym;
   const sch=D.months[k]||(D.months[k]={}),row=sch[u]||(sch[u]={});
   if(code)row[d]=code;else delete row[d];
-  pending=pending.filter(c=>!(c.u===u&&c.d===d));pending.push({u,d,code});pendingYm=k;
-  keepScroll(rSched);setSync('busy');clearTimeout(pendTimer);pendTimer=setTimeout(flushCells,900);
+  enqueue('saveCells',{ym:k,changes:[{u,d,code}]});   // langsung tersimpan di HP
+  keepScroll(rSched);store(K_CACHE,D);setSync('busy');clearTimeout(pendTimer);pendTimer=setTimeout(runQueue,350);
 }
 function cycleCell(td){
   const [y,m]=ui.ym.split('-').map(Number),u=td.dataset.m,d=+td.dataset.d,cur=((D.months[ui.ym]||{})[u]||{})[d]||'';
@@ -1615,9 +1677,10 @@ function eventForm(u,ds,fresh){
     $('#evd').innerHTML=`Durasi <b >${fmt(h)} jam</b>${h>R().std&&canLem(u)?` · lebih ${fmt(h-R().std)} jam dari jam standar (lembur otomatis)`:''}`;}
   $('#eva').onchange=upd;$('#evb').onchange=upd;upd();
   async function send(a,b){$('#everr').textContent='';const bt=$('#evs');bt.classList.add('lock');
-    try{if(pending.length)await flushCells();const x=await api('setEvent',{date:ds,u,mulai:a,selesai:b});
+    try{flushCells();
+      const x=await apiQ('setEvent',{date:ds,u,mulai:a,selesai:b},()=>{D.events=(D.events||[]).filter(e=>!(e.username===u&&e.tanggal===ds));if(a)D.events.push({tanggal:ds,username:u,mulai:a,selesai:b});D._ei=null;keepScroll(rSched);});
       if(!x.ok){$('#everr').textContent=x.error;return;}
-      closeSheet();toast(a?`Jam event ${a}–${b} disimpan`:'Jam event kembali standar');sync(true);}
+      closeSheet();toast((a?`Jam event ${a}–${b} disimpan`:'Jam event kembali standar')+(x.queued?' · di HP, dikirim saat online':''));if(!x.queued)sync(true);}
     catch(e){$('#everr').textContent='Tidak bisa terhubung: '+e.message;}finally{bt.classList.remove('lock');}}
   $('#evs').onclick=()=>send($('#eva').value,$('#evb').value);
   const rr=$('#evr');if(rr)rr.onclick=()=>send('','');
@@ -1655,26 +1718,25 @@ function overtimeForm(u,ds){
     const two=pos==='keduanya',body={date:ds,u,posisi:pos,ket:$('#oket').value.trim()};
     if(del)Object.assign(body,{jam:0,posisi:'sebelum'});else if(two)Object.assign(body,{awal:aw,akhir:ak});else body.jam=jam;
     if(!del&&two&&aw+ak>16){$('#oerr').textContent='Total lembur lebih dari 16 jam';b.classList.remove('lock');return;}
-    try{const x=await api('setOvertime',body);
-      if(!x.ok){$('#oerr').textContent=x.error;return;}
+    try{flushCells();
       const t=del?0:(two?aw+ak:jam);
-      closeSheet();toast(t?`Lembur ${t} jam dicatat`:'Lembur dihapus');sync(true);}
+      const x=await apiQ('setOvertime',body,()=>{D.lembur=(D.lembur||[]).filter(l=>!(l.username===u&&l.tanggal===ds));
+        if(t){const e={tanggal:ds,username:u,kode:code,jam:t,posisi:del?'sebelum':pos,awal:two?aw:(pos==='sebelum'?t:0),akhir:two?ak:(pos==='sesudah'?t:0),ket:body.ket};
+          const rg=BD.otRange(e,code,ctx());if(rg){e.mulai=rg[0];e.selesai=rg[1];}D.lembur.push(e);}
+        D._li=null;keepScroll(rSched);});
+      if(!x.ok){$('#oerr').textContent=x.error;return;}
+      closeSheet();toast((t?`Lembur ${t} jam dicatat`:'Lembur dihapus')+(x.queued?' · di HP, dikirim saat online':''));if(!x.queued)sync(true);}
     catch(e){$('#oerr').textContent='Tidak bisa terhubung: '+e.message;}finally{b.classList.remove('lock');}}
   $('#osave').onclick=()=>send(false);
   const od=$('#odel');if(od)od.onclick=()=>send(true);
 }
-async function flushCells(){
-  clearTimeout(pendTimer);if(!pending.length)return;
-  const ch=pending,ym=pendingYm;pending=[];
-  try{const r=await api('saveCells',{ym,changes:ch});if(!r.ok){toast(r.error);}}
-  catch(e){toast('Gagal menyimpan: '+e.message);}
-  D.rev=null;sync(true);
-}
+async function flushCells(){clearTimeout(pendTimer);return runQueue();}
 async function toggleHoliday(y,m,d){
   const ds=dstr(y,m,d),on=!D.holidays.includes(ds);
   if(on)D.holidays.push(ds);else D.holidays=D.holidays.filter(x=>x!==ds);keepScroll(rSched);
-  try{const r=await api('setHoliday',{date:ds,on});if(!r.ok)toast(r.error);else toast(on?`${d} ${MS[m-1]} ditandai tanggal merah`:`${d} ${MS[m-1]}: bukan tanggal merah`);}catch(e){toast('Offline: '+e.message);}
-  sync(true);
+  store(K_CACHE,D);const r=await apiQ('setHoliday',{date:ds,on});
+  if(!r.ok)toast(r.error);else toast((on?`${d} ${MS[m-1]} ditandai tanggal merah`:`${d} ${MS[m-1]}: bukan tanggal merah`)+(r.queued?' · disimpan di HP':''));
+  if(!r.queued)sync(true);
 }
 function cellRequest(td){
   if(td.dataset.m!==me().username){toast('Ketuk baris Anda sendiri untuk mengajukan request');return;}
@@ -1776,9 +1838,10 @@ function requestForm(date){
   document.querySelectorAll('#rk .chip').forEach(b=>b.onclick=()=>{kode=b.dataset.k;document.querySelectorAll('#rk .chip').forEach(x=>x.classList.toggle('on',x===b));});
   $('#rt1').onchange=()=>{if($('#rt2').value<$('#rt1').value)$('#rt2').value=$('#rt1').value;upd();};$('#rrk').onchange=upd;upd();
   $('#rgo').onclick=async()=>{const b=$('#rgo');b.classList.add('lock');$('#rerr').textContent='';
-    try{const x=await api('createRequest',{jenis,tanggal:$('#rt1').value,sampai:$('#rt2').value,rekan:$('#rrk').value,kode,alasan:$('#ral').value.trim()});
+    try{const body={jenis,tanggal:$('#rt1').value,sampai:$('#rt2').value,rekan:$('#rrk').value,kode,alasan:$('#ral').value.trim()};
+      const x=await apiQ('createRequest',body,()=>{(D.requests||(D.requests=[])).push(Object.assign({id:'antre-'+Date.now(),dibuat:new Date().toISOString(),username:me().username,nama:me().nama,status:'Menunggu'},body));});
       if(!x.ok){$('#rerr').textContent=x.error;return;}
-      closeSheet();toast('Request terkirim');ui.rtab='wait';if(ui.view!=='req')go('req');sync(true);}
+      closeSheet();toast(x.queued?'Request disimpan di HP, dikirim otomatis saat online':'Request terkirim');ui.rtab='wait';if(ui.view!=='req')go('req');else safeRender();if(!x.queued)sync(true);}
     catch(e){$('#rerr').textContent='Tidak bisa terhubung: '+e.message;}finally{b.classList.remove('lock');}};
 }
 
@@ -1927,7 +1990,7 @@ function confirmSheet(t,d,ok,fn){openSheet(`<h4>${esc(t)}</h4><p class="muted" s
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600);}
 window.onBack=function(){if($('#sheet').classList.contains('on')){if($('#sheet').dataset.force)return true;closeSheet();return true;}
   if($('#app').classList.contains('on')&&ui.view!==navList()[0]){go(navList()[0]);return true;}return false;};
-window.addEventListener('pagehide',()=>{if(pending.length)flushCells();});
+window.addEventListener('pagehide',()=>{saveQ();if(D)store(K_CACHE,D);});
 try{if(window.AndroidNet&&AndroidNet.bootOk)setTimeout(()=>AndroidNet.bootOk(),1500);}catch(e){}
 </script>
 </body>

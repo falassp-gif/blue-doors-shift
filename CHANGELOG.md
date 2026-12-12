@@ -1,5 +1,10 @@
 # Catatan rilis
 
+## 0.9.1 (aplikasi) + server 0.8.5 — 2026-12-12
+- Simpan jadwal lebih cepat: perubahan dikirim setelah 0,35 dtk (sebelumnya 0,9), tanpa sinkron penuh setelahnya.
+- Server: cache data dipecah (tidak lagi gagal di atas 95 KB), sel yang disimpan langsung ditambal ke cache, revisi data murah (tanpa hash SHA-256 seluruh data).
+- Offline: perubahan jadwal, lembur, jam event, tanggal merah dan request disimpan di HP, tampil "Offline · N tertunda", dan dikirim otomatis saat online.
+
 ## Server 0.8.4 — 2026-12-09
 - Tab bulan baru di spreadsheet Tampilan tidak lagi gagal di langkah "freeze" (baris judul digabung).
 

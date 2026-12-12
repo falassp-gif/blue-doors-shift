@@ -1,5 +1,5 @@
 /**
- * BLUE DOORS SHIFT v0.8.4 — Server Google Apps Script
+ * BLUE DOORS SHIFT v0.8.5 — Server Google Apps Script
  * Cara pakai singkat:
  *  1. Tempel seluruh kode ini di Ekstensi > Apps Script (ganti isi Code.gs).
  *  2. Pilih fungsi "setupBlueDoors" lalu klik Run (sekali saja).
@@ -56,7 +56,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.4';
+  var SERVER_VERSION = '0.8.5';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -190,11 +190,16 @@ var BD = (function () {
       users: snap.users.map(publicUser), months: snap.months, holidays: snap.holidays,
       rules: snap.rules, requests: reqs, lembur: lembur, events: snap.events || [], srv: SERVER_VERSION
     };
-    var r = sha256(JSON.stringify(payload));
+    var r = this.revOf(me, payload);
     if (rev && rev === r) return { same: true, rev: r };
     payload.rev = r; return payload;
   };
 
+  /** revisi data untuk akun ini: murah (nomor revisi server) bila tersedia, kalau tidak hash isi */
+  Core.prototype.revOf = function (me, payload) {
+    if (this.db.revision) return 'r' + this.db.revision() + ':' + SERVER_VERSION + ':' + (rank(me.role) < 2 ? me.username : 'adm') + ':' + me.role + ':' + (me.mustChange ? 1 : 0);
+    return sha256(JSON.stringify(payload));
+  };
   Core.prototype.changePassword = function (me, req) {
     var self = this;
     return this.db.lock(function () {
@@ -224,9 +229,14 @@ var BD = (function () {
       if (!(d >= 1 && d <= n)) throw err('Tanggal tidak valid');
       return { u: c.u, d: d, code: code };
     });
-    var db = this.db;
-    db.lock(function () { db.setCells(ym, clean, users); });
-    return { saved: clean.length };
+    var db = this.db, self = this, base = String(req.base || ''), rev = null;
+    db.lock(function () {
+      // revisi baru dikirim balik hanya jika tidak ada perubahan lain sejak sinkron terakhir HP ini
+      var same = !!(db.revision && base && base === self.revOf(me, {}));
+      db.setCells(ym, clean, users);
+      if (same) rev = self.revOf(me, {});
+    });
+    return { saved: clean.length, rev: rev };
   };
 
   Core.prototype.setHoliday = function (me, req) {
@@ -598,7 +608,30 @@ var CODE_COLORS = {
   PM: ['#E3EAFB', '#2B50A8'], EV: ['#FCE4EE', '#B8285F'], O: ['#ECEFF5', '#4F5B78'],
   OFF: ['#7A1F1F', '#FFFFFF'], I: ['#FFE3B8', '#9A5A00'], C: ['#FFE0E6', '#B8284A'], X: ['#1D1D1D', '#9A9A9A']
 };
-var CACHE_KEY = 'bd_snap_v1';
+var CACHE_KEY = 'bd_snap_v2';
+
+/* ---- cache snapshot dipecah per 90 rb karakter (batas CacheService 100 KB per kunci), berlaku 6 jam ---- */
+function bdSnapGet() {
+  try {
+    var c = CacheService.getScriptCache(), n = +(c.get(CACHE_KEY + '_n') || 0); if (!n) return null;
+    var keys = []; for (var i = 0; i < n; i++) keys.push(CACHE_KEY + '_' + i);
+    var got = c.getAll(keys), parts = [];
+    for (var j = 0; j < n; j++) { var p = got[CACHE_KEY + '_' + j]; if (p === undefined || p === null) return null; parts.push(p); }
+    return JSON.parse(parts.join(''));
+  } catch (e) { return null; }
+}
+function bdSnapPut(snap) {
+  try {
+    var str = JSON.stringify(snap), sz = 90000, n = Math.ceil(str.length / sz), o = {};
+    if (n > 60) return;
+    for (var i = 0; i < n; i++) o[CACHE_KEY + '_' + i] = str.substr(i * sz, sz);
+    o[CACHE_KEY + '_n'] = String(n);
+    CacheService.getScriptCache().putAll(o, 21600);
+  } catch (e) {}
+}
+/** nomor revisi data: naik setiap ada perubahan (aplikasi, edit sheet, impor) */
+function bdRevBump() { try { var pr = PropertiesService.getScriptProperties(); pr.setProperty('BD_REV', String((+(pr.getProperty('BD_REV') || 0) + 1))); } catch (e) {} }
+function bdSnapDrop() { try { CacheService.getScriptCache().remove(CACHE_KEY + '_n'); } catch (e) {} bdRevBump(); }
 
 function SheetDB(ss) { this.ss = ss; this.tz = ss.getSpreadsheetTimeZone(); this._snap = null; }
 SheetDB.prototype.sheet = function (name) { return this.ss.getSheetByName(name); };
@@ -612,7 +645,19 @@ SheetDB.prototype.time = function (v) {
   var s = String(v).trim().replace('.', ':'); if (/^\d:\d{2}$/.test(s)) s = '0' + s; return s;
 };
 function bdBool(v) { return v === true || /^(true|ya|y|1|aktif)$/i.test(String(v).trim()); }
-SheetDB.prototype.invalidate = function () { this._snap = null; try { CacheService.getScriptCache().remove(CACHE_KEY); } catch (e) {} };
+SheetDB.prototype.invalidate = function () { this._snap = null; bdSnapDrop(); };
+SheetDB.prototype.revision = function () {
+  var s = this.snapshot(), r = '0'; try { r = PropertiesService.getScriptProperties().getProperty('BD_REV') || '0'; } catch (e) {}
+  return r + '.' + (s.stamp || 0);
+};
+/** perubahan sel: tambal cache (tanpa membaca ulang semua tab) */
+SheetDB.prototype.patchCells = function (ym, changes) {
+  var s = bdSnapGet();
+  if (!s) { bdRevBump(); return; }
+  var mo = s.months[ym] || (s.months[ym] = {});
+  changes.forEach(function (c) { var row = mo[c.u] || (mo[c.u] = {}); if (c.code) row[c.d] = c.code; else delete row[c.d]; });
+  bdSnapPut(s); bdRevBump(); this._snap = null;
+};
 
 /* ---- users ---- */
 SheetDB.prototype.users = function () {
@@ -756,7 +801,7 @@ SheetDB.prototype.setCells = function (ym, changes, users) {
     changes.forEach(function (ch) { vals[names.indexOf(ch.u)][colOf[ch.d] - 3] = ch.code || ''; });
     rng.setValues(vals);
   }
-  this.invalidate();
+  this.patchCells(ym, changes);
   this.markView(ym);
 };
 
@@ -899,13 +944,15 @@ SheetDB.prototype.lock = function (fn) {
   try { this._users = null; this._reqs = null; return fn(); } finally { SpreadsheetApp.flush(); l.releaseLock(); }
 };
 SheetDB.prototype.snapshot = function () {
-  var cache = CacheService.getScriptCache(), c = cache.get(CACHE_KEY);
-  if (c) { try { var s = JSON.parse(c); s.users = this.users(); return s; } catch (e) {} }
+  if (this._snap) return this._snap;
+  var s = bdSnapGet();
+  if (s) { s.users = this.users(); this._snap = s; return s; }
   var months = {}, self = this;
   this.monthSheets().forEach(function (sh) { months[sh.getName()] = self.readMonth(sh); });
   var snap = { months: months, holidays: this.holidays(), rules: this.rules(), lembur: this.lembur().map(function (l) { var o = {}; OT_KEYS.forEach(function (k) { o[k] = l[k]; }); return o; }), events: this.events(), requests: this.requests().map(function (r) { var o = {}; REQ_KEYS.forEach(function (k) { o[k] = r[k]; }); return o; }) };
-  try { var str = JSON.stringify(snap); if (str.length < 95000) cache.put(CACHE_KEY, str, 300); } catch (e) {}
-  snap.users = this.users();
+  snap.stamp = Date.now();
+  bdSnapPut(snap);
+  snap.users = this.users(); this._snap = snap;
   return snap;
 };
 
@@ -1228,7 +1275,7 @@ function bdApi(s) {
 
 /* ---- trigger & menu spreadsheet ---- */
 function onEdit(e) {
-  try { CacheService.getScriptCache().remove(CACHE_KEY); } catch (x) {}
+  bdSnapDrop();
   try {
     if (!e || !e.range) return;
     var sh = e.range.getSheet(), n = sh.getName(), db = new SheetDB(sh.getParent());
@@ -1280,7 +1327,7 @@ function menuTampilan() {
   else db.monthSheets().forEach(function (s) { db.renderView(s.getName()); });
   SpreadsheetApp.getActive().toast('Tab Tampilan diperbarui.');
 }
-function menuSegarkan() { CacheService.getScriptCache().remove(CACHE_KEY); SpreadsheetApp.getActive().toast('Data aplikasi akan diperbarui.'); }
+function menuSegarkan() { bdSnapDrop(); SpreadsheetApp.getActive().toast('Data aplikasi akan diperbarui.'); }
 
 /* ---- setup awal: membuat semua tab + akun + jadwal November ---- */
 function setupBlueDoors() {
