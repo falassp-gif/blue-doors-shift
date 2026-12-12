@@ -1,5 +1,10 @@
 # Catatan rilis
 
+## 0.9.2 (aplikasi) + server 0.8.6 — 2026-12-13
+- **Kosongkan jadwal**: pilih member (atau semua) dan rentang sebulan / per minggu / per tanggal / per hari; atau mode **Pilih sel** (ketuk atau geser kotak) lalu Kosongkan atau Isi shift.
+- **Undo** perubahan jadwal (ketuk, pilih, kosongkan, impor), hingga 300 langkah; jumlah diatur di Akun → Riwayat undo. Ctrl+Z di browser.
+- **Kunci jadwal** per member (semua tanggal) atau per kode shift. Berlaku di aplikasi, impor Excel, dan edit di spreadsheet. Disimpan di tab Aturan baris 23–25.
+
 ## 0.9.1 (aplikasi) + server 0.8.5 — 2026-12-12
 - Simpan jadwal lebih cepat: perubahan dikirim setelah 0,35 dtk (sebelumnya 0,9), tanpa sinkron penuh setelahnya.
 - Server: cache data dipecah (tidak lagi gagal di atas 95 KB), sel yang disimpan langsung ditambal ke cache, revisi data murah (tanpa hash SHA-256 seluruh data).

@@ -320,6 +320,16 @@ nav.tabs{padding:0 4px;justify-content:space-between}
 .ostack{display:flex;height:7px;border-radius:9px;background:var(--bg);margin-top:6px;overflow:hidden}
 .mrow.mon{cursor:pointer}
 .pvt{background:var(--soft);border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin:4px 0 14px;color:var(--ink)}.pvt b{color:var(--navy)}
+.xtools{margin-top:0;flex-wrap:nowrap}
+.xtools .btn{flex:1;white-space:nowrap;font-size:12px;padding-left:4px;padding-right:4px;min-width:0}
+.xtools .btn:disabled{opacity:.45}
+.xl td.lk{position:relative}
+.xl td.lk::after{content:'🔒';position:absolute;right:1px;top:-1px;font-size:7px;opacity:.75}
+.xl td.xc.sel{outline:3px solid #E8901C!important;outline-offset:-3px;background-image:linear-gradient(rgba(232,144,28,.38),rgba(232,144,28,.38))!important}
+.xwrap.selmode{touch-action:none;user-select:none;-webkit-user-select:none}
+.selbar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#FFF6EA;border:1px solid #F3D3A4;border-radius:14px;padding:8px 10px;margin:4px 0 8px;font-size:12.5px;color:#7A4A06}
+.selbar #selN{flex:1;min-width:120px;font-weight:600}
+.selbar .btn:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -443,7 +453,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.5';
+  var SERVER_VERSION = '0.8.6';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -453,7 +463,7 @@ var BD = (function () {
   function defaultPassword(nama) { return String(nama).toLowerCase().replace(/[^a-z0-9]/g, '') + '123'; }
   function defRules() {
     return {
-      std: 8, lemCasual: false, autoLem: true,
+      std: 8, lemCasual: false, autoLem: true, locks: { members: [], codes: [] },
       classes: ['Full Time', 'Part Time', 'Casual', 'Trainee', 'Supervisor'],
       AM: { wd: ['05:30', '13:30'], we: ['05:30', '13:30'] },
       MD: { wd: ['12:00', '20:00'], we: ['12:00', '20:00'] },
@@ -539,6 +549,7 @@ var BD = (function () {
         case 'setOvertime': out = this.setOvertime(me, req); break;
         case 'setEvent': out = this.setEvent(me, req); break;
         case 'setVisible': out = this.setVisible(me, req); break;
+        case 'setLocks': out = this.setLocks(me, req); break;
         default: throw err('Aksi tidak dikenal: ' + a);
       }
       out.ok = true; return out;
@@ -616,14 +627,17 @@ var BD = (function () {
       if (!(d >= 1 && d <= n)) throw err('Tanggal tidak valid');
       return { u: c.u, d: d, code: code };
     });
-    var db = this.db, self = this, base = String(req.base || ''), rev = null;
+    var db = this.db, self = this, base = String(req.base || ''), rev = null, skipped = [];
     db.lock(function () {
       // revisi baru dikirim balik hanya jika tidak ada perubahan lain sejak sinkron terakhir HP ini
       var same = !!(db.revision && base && base === self.revOf(me, {}));
-      db.setCells(ym, clean, users);
-      if (same) rev = self.revOf(me, {});
+      var snap = db.snapshot(), L = lockOf(snap.rules), mo = (snap.months || {})[ym] || {};
+      var ok = clean.filter(function (c) { var cur = (mo[c.u] || {})[c.d] || ''; if (isLockedCell(L, c.u, cur)) { skipped.push(c); return false; } return true; });
+      if (ok.length) db.setCells(ym, ok, users);
+      if (same && !skipped.length) rev = self.revOf(me, {});
+      clean = ok;
     });
-    return { saved: clean.length, rev: rev };
+    return { saved: clean.length, skipped: skipped.length, rev: rev };
   };
 
   Core.prototype.setHoliday = function (me, req) {
@@ -649,10 +663,20 @@ var BD = (function () {
     if (!vre.test(base.app.latest) || !vre.test(base.app.min)) throw err('Format versi harus angka, mis. 0.6 atau 1.0.2');
     if (base.app.url && !/^https:\x2f\x2f/.test(base.app.url)) throw err('Link APK harus diawali https:\/\/');
     base.classes = (r.classes || base.classes).map(function (c) { return String(c).trim(); }).filter(Boolean);
-    var db = this.db; db.lock(function () { db.saveRules(base); });
+    var db = this.db; db.lock(function () { base.locks = ((db.snapshot().rules || {}).locks) || { members: [], codes: [] }; db.saveRules(base); });
     return { rules: base };
   };
 
+  /* ---------- kunci jadwal: per member (semua tanggal) atau per kode shift (sel berisi kode itu) ---------- */
+  function lockOf(rules) { var L = (rules && rules.locks) || {}; return { members: L.members || [], codes: L.codes || [] }; }
+  function isLockedCell(L, u, cur) { return L.members.indexOf(u) >= 0 || !!(cur && L.codes.indexOf(cur) >= 0); }
+  Core.prototype.setLocks = function (me, req) {
+    this.need(me, 'Admin');
+    var self = this, us = {}; this.db.users().forEach(function (u) { us[u.username] = 1; });
+    var mem = (req.members || []).map(String).filter(function (u, i, a) { return us[u] && a.indexOf(u) === i; });
+    var cod = (req.codes || []).map(function (x) { return String(x).toUpperCase(); }).filter(function (x, i, a) { return CODES.indexOf(x) >= 0 && a.indexOf(x) === i; });
+    return this.db.lock(function () { var R = JSON.parse(JSON.stringify(self.db.snapshot().rules || defRules())); R.locks = { members: mem, codes: cod }; self.db.saveRules(R); return { locks: R.locks }; });
+  };
   Core.prototype.canManage = function (me, target, newRole) {
     if (me.role === 'Super Admin') return true;
     if (me.role === 'Admin') return (!target || target.role === 'Member') && (!newRole || newRole === 'Member');
@@ -905,7 +929,7 @@ var BD = (function () {
 
   return {
     VERSION: SERVER_VERSION, Core: Core, sha256: sha256, hmac: hmac, WORK: WORK, CODES: CODES, ROLES: ROLES, REQ_TYPES: REQ_TYPES,
-    rank: rank, cmpVer: cmpVer, defaultPassword: defaultPassword, defRules: defRules, publicUser: publicUser,
+    rank: rank, cmpVer: cmpVer, defaultPassword: defaultPassword, defRules: defRules, lockOf: lockOf, isLockedCell: isLockedCell, publicUser: publicUser,
     dateRange: dateRange, fmtDate: fmtDate, toMin: toMin, isWE: isWE, dstr: dstr, hhmm: hhmm,
     shiftMin: shiftMin, otRange: otRange, otSplit: otSplit, durOf: durOf, indexLembur: indexLembur, indexEvent: indexEvent, eventOf: eventOf, monthStats: monthStats, rangeStats: rangeStats
   };
@@ -977,7 +1001,7 @@ function bdSeedData(seed, rand, today) {
 <script>
 /* ================== KONFIG ================== */
 const SEED3 = {"users":[{"username":"aditya","nama":"Aditya","kode":"AD","kelas":"Full Time","role":"Admin"},{"username":"ashari","nama":"Ashari","kode":"AS","kelas":"Full Time","role":"Super Admin"},{"username":"ananda","nama":"Ananda","kode":"AN","kelas":"Full Time","role":"Admin"},{"username":"wawan","nama":"Wawan","kode":"WA","kelas":"Full Time","role":"Admin"},{"username":"salfa","nama":"Salfa","kode":"SA","kelas":"Full Time","role":"Member"},{"username":"dinda","nama":"Dinda","kode":"DI","kelas":"Full Time","role":"Member"},{"username":"nathan","nama":"Nathan","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"naufal","nama":"Naufal","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"asrori","nama":"Asrori","kode":"AS","kelas":"Casual","role":"Member"},{"username":"ci","nama":"CI","kode":"CI","kelas":"Casual","role":"Member"},{"username":"da","nama":"DA","kode":"DA","kelas":"Casual","role":"Member"}],"months":{"2026-11":{"aditya":{"1":"AM","2":"AM","3":"AM","4":"O","5":"MD1","6":"AM","7":"OFF","8":"MD","9":"MD2","10":"MD2","11":"O","12":"OFF","13":"PM","14":"PM","15":"PM","16":"PM","17":"PM","18":"O","19":"OFF","20":"OFF","21":"AM","22":"AM","23":"AM","24":"MD1","25":"O","26":"OFF","27":"AM","28":"AM","29":"AM","30":"AM"},"ashari":{"1":"AM","2":"MD1","3":"OFF","4":"AM","5":"PM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"PM","13":"MD","14":"AM","15":"AM","16":"OFF","17":"AM","18":"PM","19":"PM","20":"OFF","21":"MD","22":"MD","23":"PM","24":"MD2","25":"OFF","26":"MD1","27":"PM","28":"PM","29":"PM","30":"OFF"},"ananda":{"1":"MD","2":"OFF","3":"MD1","4":"PM","5":"PM","6":"PM","7":"PM","8":"OFF","9":"AM","10":"MD1","11":"MD1","12":"MD1","13":"OFF","14":"AM","15":"AM","16":"AM","17":"X","18":"MD2","19":"MD2","20":"PM","21":"PM","22":"OFF","23":"AM","24":"AM","25":"AM","26":"AM","27":"EV","28":"MD","29":"MD","30":"OFF"},"wawan":{"1":"PM","2":"MD2","3":"MD2","4":"OFF","5":"AM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"AM","13":"AM","14":"AM","15":"AM","16":"AM","17":"PM","18":"OFF","19":"PM","20":"PM","21":"PM","22":"PM","23":"MD2","24":"OFF","25":"MD2","26":"MD2","27":"PM","28":"PM","29":"OFF","30":"PM"},"salfa":{"1":"PM","2":"PM","3":"OFF","4":"MD1","5":"AM","6":"AM","7":"AM","8":"AM","9":"MD1","10":"OFF","11":"PM","12":"PM","13":"PM","14":"PM","15":"PM","16":"OFF","17":"AM","18":"AM","19":"AM","20":"AM","21":"OFF","22":"AM","23":"AM","24":"AM","25":"AM","26":"AM","27":"X","28":"X","29":"PM","30":"MD2"},"dinda":{"1":"X","2":"X","3":"PM","4":"MD2","5":"MD2","6":"MD","7":"MD","8":"OFF","9":"I","10":"I","11":"MD2","12":"MD2","13":"PM","14":"OFF","15":"MD","16":"MD2","17":"MD2","18":"PM","19":"X","20":"MD","21":"AM","22":"PM","23":"PM","24":"PM","25":"PM","26":"OFF","27":"AM","28":"AM","29":"PM","30":"PM"},"nathan":{"1":"X","2":"OFF","3":"OFF","4":"OFF","5":"OFF","6":"OFF","7":"AM","8":"AM","9":"PM","10":"PM","11":"PM","12":"OFF","13":"AM","14":"MD","15":"X","16":"MD1","17":"MD1","18":"MD1","19":"MD1","20":"AM","21":"OFF","22":"AM","23":"OFF","24":"OFF","25":"MD1","26":"OFF","27":"AM","28":"AM","29":"AM","30":"MD1"},"naufal":{"1":"AM","2":"AM","3":"AM","4":"AM","5":"OFF","6":"AM","7":"AM","8":"AM","9":"AM","10":"OFF","11":"OFF","12":"AM","13":"AM","14":"PM","15":"PM","16":"PM","17":"OFF","18":"AM","19":"AM","20":"AM","21":"AM","22":"PM","23":"OFF","24":"PM","25":"PM","26":"PM","27":"EV","28":"OFF","29":"AM","30":"AM"},"da":{"1":"PM"},"ci":{"2":"PM","3":"PM","4":"PM","8":"PM","9":"PM"},"asrori":{"10":"PM","20":"PM","21":"PM","26":"PM","27":"PM","28":"PM"}}}};
-const APP_VERSION = '0.9.1';
+const APP_VERSION = '0.9.2';
 const DEFAULT_URL = '__SERVER_URL__'.indexOf('__') === 0 ? '' : '__SERVER_URL__';
 const K_CFG='bd_cfg_v3',K_SES='bd_session_v3',K_CACHE='bd_cache_v3',K_MOCK='bd_mock_v3';
 function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
@@ -1129,6 +1153,7 @@ function runQueue(){
         if(!r.ok&&(r.code==='SESSION'||r.code==='UPDATE')){it._sent=false;break;}
         Q.shift();saveQ();
         if(!r.ok){toast(r.error||'Perubahan ditolak server');needSync=true;continue;}
+        if(it.action==='saveCells'&&r.skipped)toast(r.skipped+' sel terkunci tidak disimpan');
         if(it.action==='saveCells'&&r.rev&&D){D.rev=r.rev;store(K_CACHE,D);}else needSync=true;
       }
     }finally{qRun=null;}
@@ -1501,10 +1526,11 @@ function buildXL(y,m,opt){
     h2+=`<th class="xt">LEMBUR</th><th class="xt">SHIFT</th>${total?'<th class="xt">LEMBUR</th><th class="xt">SHIFT</th>':''}</tr>`;
     let b='';
     list.forEach(u=>{const own=u.username===mine,show=adm||own,row=sch[u.username]||{};
-      b+=`<tr class="${own&&!opt.exp?'mine':''}"><td class="xn">${esc(u.nama.toUpperCase())}</td>`;
+      b+=`<tr class="${own&&!opt.exp?'mine':''}"><td class="xn">${esc(u.nama.toUpperCase())}${adm&&!opt.exp&&LK().members.includes(u.username)?' 🔒':''}</td>`;
       for(let d=d1;d<=d2;d++){const c=row[d]||'',ot=show?otOf(u.username,dstr(y,m,d)):null,we=isWE(y,m,d)||isHol(y,m,d);
         const auto=show&&canLem(u.username)&&c!=='O'&&WORK.includes(c)&&dur(c,y,m,d,u.username)>R().std;
-        b+=`<td class="xc ${c?'cell-'+c:''} ${auto&&!opt.exp?'auto':''}" data-m="${esc(u.username)}" data-d="${d}">${c==='OFF'||c==='X'?'':c}${ot?`<sup>+${ot.jam}</sup>`:''}</td>`;}
+        const lk=adm&&!opt.exp&&BD.isLockedCell(LK(),u.username,c);
+        b+=`<td class="xc ${c?'cell-'+c:''} ${auto&&!opt.exp?'auto':''} ${lk?'lk':''}" data-m="${esc(u.username)}" data-d="${d}">${c==='OFF'||c==='X'?'':c}${ot?`<sup>+${ot.jam}</sup>`:''}</td>`;}
       for(let d=d2-d1+1;d<16;d++)b+='<td></td>';
       if(show){const s=BD.rangeStats(u.username,y,m,d1,d2,ctx());b+=`<td class="xs">${fmt(s.lemJ)}</td><td class="xs">${s.shift}</td>`;
         if(total){const t=statM(u.username,y,m);b+=`<td class="xs">${fmt(t.lemJ)}</td><td class="xs">${t.shift}</td>`;}}
@@ -1529,16 +1555,35 @@ function rSched(){
   <div class="mnav"><button id="pm">${I.l}</button><b>${MONTHS[m-1]} ${y}</b><button id="nm">${I.r}</button></div>
   <div class="xbar"><button class="btn sm ghost" data-x="xlsx">⬇ Excel</button><button class="btn sm ghost" data-x="pdf">⬇ PDF</button><button class="btn sm ghost" data-x="jpg">⬇ JPG</button>${adm?`<button class="btn sm ghost" id="impBtn">${I.up.replace('<svg','<svg width="15" height="15"')} Impor</button>`:''}</div>
   <p class="tiny" style="margin:2px 4px 8px">${adm?'<b>Ketuk</b> sel untuk mengganti shift berurutan (AM → MD1 → MD2 → PM → OFF → kosong; Jum–Min: AM → MD → PM → OFF). <b>Tahan</b> sel untuk memilih shift lain atau mencatat lembur. Ketuk angka tanggal untuk tanggal merah.':'Baris Anda ditandai biru. Ketuk sel di baris Anda untuk mengajukan request.'} Geser tabel ke kanan untuk kolom total.</p>
-  <div class="xwrap" id="xwrap">${schedUsers(ui.ym).length?buildXL(y,m):'<div class="empty">Belum ada member yang ditampilkan.</div>'}</div>
+  ${adm?`<div class="xbar xtools"><button class="btn sm ghost" id="tUndo" ${undoList().length?'':'disabled'}>↶ Undo${undoList().length?` (${undoList().length})`:''}</button><button class="btn sm ghost" id="tClr">🧹 Kosongkan</button><button class="btn sm ${ui.selMode?'':'ghost'}" id="tSel">▦ ${ui.selMode?'Selesai pilih':'Pilih sel'}</button><button class="btn sm ghost" id="tLock">🔒 Kunci${LK().members.length+LK().codes.length?` (${LK().members.length+LK().codes.length})`:''}</button></div>`:''}
+  ${adm&&ui.selMode?`<div class="selbar" id="selBar"><span id="selN"></span><button class="btn sm danger" data-need id="sClr">Kosongkan</button><button class="btn sm" data-need id="sFill">Isi shift</button><button class="btn sm ghost" id="sDone">Selesai</button></div>`:''}
+  <div class="xwrap ${adm&&ui.selMode?'selmode':''}" id="xwrap">${schedUsers(ui.ym).length?buildXL(y,m):'<div class="empty">Belum ada member yang ditampilkan.</div>'}</div>
   <div class="legend" style="margin:12px 4px"><span><i style="background:#7A1F1F"></i>Libur</span><span><i style="background:#FFE3B8"></i>Izin</span><span><i style="background:#1d1d1d"></i>Request off</span><span><i style="background:#ECEFF5"></i>O = Office</span><span><i style="background:#fff;box-shadow:inset 0 0 0 2px #2B50A8"></i>Lembur otomatis</span><span><b style="color:#B83367">+2</b>&nbsp;Lembur tambahan (jam)</span></div>`;
   $('#pm').onclick=()=>shiftMonth(-1);$('#nm').onclick=()=>shiftMonth(1);
   document.querySelectorAll('.xbar [data-x]').forEach(b=>b.onclick=()=>exportSchedule(b.dataset.x));
   const ib=$('#impBtn');if(ib)ib.onclick=()=>$('#fileIn').click();
-  bindXL();
+  if(adm){$('#tUndo').onclick=doUndo;$('#tClr').onclick=clearForm;$('#tSel').onclick=()=>setSelMode(!ui.selMode);$('#tLock').onclick=lockForm;
+    if(ui.selMode){$('#sClr').onclick=()=>selApply('');$('#sFill').onclick=selPickCode;$('#sDone').onclick=()=>setSelMode(false);}}
+  bindXL();if(ui.selMode)updSelUI();
 }
 function bindXL(){
   const w=$('#xwrap');if(!w)return;const adm=isAdmin();let timer=null,start=null,longFired=false;
   const cellOf=e=>e.target.closest&&e.target.closest('td.xc');
+  if(adm&&ui.selMode){   // mode pilih: ketuk = pilih/lepas satu sel, geser = pilih kotak
+    const order=schedUsers(ui.ym).map(u=>u.username);let anchor=null,base=null,moved=false;
+    const at=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest&&el.closest('#xwrap td.xc');};
+    w.onpointerdown=e=>{const td=cellOf(e);if(!td)return;e.preventDefault();try{w.setPointerCapture(e.pointerId)}catch(x){}
+      anchor=[order.indexOf(td.dataset.m),+td.dataset.d,td.dataset.m+'|'+td.dataset.d];base=new Set(ui.sel);moved=false;};
+    const edge=e=>{const r=w.getBoundingClientRect();if(e.clientX>r.right-28)w.scrollLeft+=18;else if(e.clientX<r.left+110&&w.scrollLeft>0)w.scrollLeft-=18;
+      const v=$('#v-sched'),rv=v.getBoundingClientRect();if(e.clientY>rv.bottom-40)v.scrollTop+=14;else if(e.clientY<rv.top+30)v.scrollTop-=14;};
+    const drag=e=>{if(!anchor)return;edge(e);const td=at(e.clientX,e.clientY);if(!td)return;const k=td.dataset.m+'|'+td.dataset.d;if(!moved&&k===anchor[2])return;moved=true;
+      const i2=order.indexOf(td.dataset.m),d2=+td.dataset.d,S=new Set(base);
+      for(let i=Math.min(anchor[0],i2);i<=Math.max(anchor[0],i2);i++)for(let d=Math.min(anchor[1],d2);d<=Math.max(anchor[1],d2);d++)S.add(order[i]+'|'+d);
+      ui.sel=S;updSelUI();};
+    w.onpointermove=drag;
+    w.onpointerup=w.onpointercancel=e=>{if(anchor){drag(e);if(!moved){const k=anchor[2];ui.sel.has(k)?ui.sel.delete(k):ui.sel.add(k);updSelUI();}}anchor=null;};
+    w.onpointerleave=null;w.onclick=e=>e.preventDefault();w.oncontextmenu=e=>e.preventDefault();return;
+  }
   w.onpointerdown=e=>{const td=cellOf(e);if(!td)return;longFired=false;start=[e.clientX,e.clientY];
     td.classList.add('press');
     timer=setTimeout(()=>{longFired=true;td.classList.remove('press');try{navigator.vibrate&&navigator.vibrate(20)}catch(x){}cellLong(td);},480);};
@@ -1550,15 +1595,116 @@ function bindXL(){
     const th=e.target.closest&&e.target.closest('th.hd');
     if(th&&adm){const [y,m]=ui.ym.split('-').map(Number);toggleHoliday(y,m,+th.dataset.d);return;}
     const td=cellOf(e);if(!td)return;if(longFired){longFired=false;return;}
+    if(adm&&td.classList.contains('lk')){toast('Sel ini terkunci 🔒 — buka di menu Kunci');return;}
     if(adm)cycleCell(td);else cellRequest(td);
   };
 }
+/* ================== KUNCI, UNDO, PERUBAHAN SEL ================== */
+function LK(){return BD.lockOf(R());}
+function cellCode(ym,u,d){return ((D.months[ym]||{})[u]||{})[d]||'';}
+function isLockedCell(ym,u,d){return BD.isLockedCell(LK(),u,cellCode(ym,u,d));}
+function undoMax(){const n=+load('bd_undo_max');return n>=1&&n<=300?Math.floor(n):300;}
+function undoKey(){return 'bd_undo_v1_'+(me().username||'x');}
+function undoList(){return load(undoKey())||[];}
+function undoSave(L){const mx=undoMax();if(L.length>mx)L=L.slice(L.length-mx);store(undoKey(),L);}
+/** ubah banyak sel sekaligus: lewati sel terkunci, catat undo, simpan di HP lalu kirim */
+function applyCells(ym,list,label,opt){
+  opt=opt||{};const sch=D.months[ym]||(D.months[ym]={}),seen={},ch=[],rec=[];let locked=0;
+  list.forEach(c=>{const k=c.u+'|'+c.d;if(seen[k])return;seen[k]=1;const code=c.code||'',cur=cellCode(ym,c.u,c.d);
+    if(code===cur)return;if(BD.isLockedCell(LK(),c.u,cur)){locked++;return;}
+    const row=sch[c.u]||(sch[c.u]={});if(code)row[c.d]=code;else delete row[c.d];
+    ch.push({u:c.u,d:c.d,code});rec.push({u:c.u,d:c.d,f:cur,t:code});});
+  if(ch.length){
+    if(opt.record!==false){const L=undoList();L.push({ym,label:label||'Ubah jadwal',ch:rec,t:Date.now()});undoSave(L);}
+    enqueue('saveCells',{ym,changes:ch});store(K_CACHE,D);setSync('busy');clearTimeout(pendTimer);pendTimer=setTimeout(runQueue,350);
+  }
+  if(ui.view==='sched')keepScroll(rSched);
+  if(locked&&!opt.quiet)toast(`${locked} sel terkunci tidak diubah`);
+  return {done:ch.length,locked};
+}
 function setCell(u,d,code){
-  const k=ui.ym;
-  const sch=D.months[k]||(D.months[k]={}),row=sch[u]||(sch[u]={});
-  if(code)row[d]=code;else delete row[d];
-  enqueue('saveCells',{ym:k,changes:[{u,d,code}]});   // langsung tersimpan di HP
-  keepScroll(rSched);store(K_CACHE,D);setSync('busy');clearTimeout(pendTimer);pendTimer=setTimeout(runQueue,350);
+  const usr=userBy(u);applyCells(ui.ym,[{u,d,code}],`${usr?usr.nama:u} tgl ${d}: ${code||'kosong'}`);
+}
+function doUndo(){
+  const L=undoList();if(!L.length){toast('Tidak ada yang bisa di-undo');return;}
+  const e=L.pop();undoSave(L);
+  if(e.ym!==ui.ym){ui.ym=e.ym;}
+  const r=applyCells(e.ym,e.ch.map(c=>({u:c.u,d:c.d,code:c.f})),null,{record:false,quiet:true});
+  if(ui.view!=='sched')go('sched');else keepScroll(rSched);
+  toast(`Undo: ${e.label}${r.locked?` · ${r.locked} sel terkunci dilewati`:''}`);
+}
+window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&ui.view==='sched'&&isAdmin()&&!$('#sheet').classList.contains('on')&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')){e.preventDefault();doUndo();}});
+
+/* ---------- mode pilih sel (ketuk / geser lalu terapkan) ---------- */
+function selKeys(){return [...(ui.sel||new Set())];}
+function updSelUI(){document.querySelectorAll('#xwrap td.xc').forEach(td=>td.classList.toggle('sel',!!(ui.sel&&ui.sel.has(td.dataset.m+'|'+td.dataset.d))));
+  const n=ui.sel?ui.sel.size:0,b=$('#selN');if(b)b.textContent=n?`${n} sel dipilih`:'Ketuk atau geser untuk memilih';
+  document.querySelectorAll('#selBar [data-need]').forEach(x=>x.disabled=!n);}
+function setSelMode(on){ui.selMode=on;ui.sel=new Set();keepScroll(rSched);}
+function selApply(code){const ks=selKeys();if(!ks.length)return;
+  const r=applyCells(ui.ym,ks.map(k=>{const [u,d]=k.split('|');return {u,d:+d,code};}),code?`Isi ${code} pada ${ks.length} sel`:`Kosongkan ${ks.length} sel`);
+  ui.sel=new Set();keepScroll(rSched);if(r.done)toast((code?`${r.done} sel diisi ${code}`:`${r.done} sel dikosongkan`)+' · bisa di-Undo');}
+function selPickCode(){const opts=['AM','MD1','MD2','MD','PM','EV','O','OFF','I','X'];
+  openSheet(`<h4>Isi ${ui.sel.size} sel dengan</h4><div class="pick">${opts.map(c=>`<button data-c="${c}"><span class="cell-${c}">${c}</span></button>`).join('')}</div><button class="btn ghost" style="margin-top:12px" onclick="closeSheet()">Batal</button>`);
+  document.querySelectorAll('.pick button').forEach(b=>b.onclick=()=>{closeSheet();selApply(b.dataset.c);});}
+
+/* ---------- kosongkan jadwal: per member, tanggal, hari, minggu, atau sebulan ---------- */
+function weeksOf(y,m){const n=dim(y,m),W=[];let cur=null;for(let d=1;d<=n;d++){const wd=(new Date(y,m-1,d).getDay()+6)%7;if(!cur||wd===0){cur=[];W.push(cur);}cur.push(d);}return W;}
+function clearForm(){
+  const [y,m]=ui.ym.split('-').map(Number),n=dim(y,m),list=schedUsers(ui.ym),W=weeksOf(y,m),HR=['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
+  const st={mem:new Set(),mode:'month',wk:new Set(),dt:new Set(),wd:new Set()};
+  const chip=(k,v,l)=>`<button type="button" class="chip" data-k="${k}" data-v="${v}">${l}</button>`;
+  openSheet(`<h4>Kosongkan jadwal · ${MONTHS[m-1]} ${y}</h4>
+  <div class="field"><label>Member <small class="muted">(tidak dipilih = semua)</small></label><div class="chips" style="flex-wrap:wrap">${list.map(u=>chip('mem',u.username,esc(u.nama))).join('')}</div></div>
+  <div class="field"><label>Rentang</label><div class="chips" style="flex-wrap:wrap">${chip('mode','month','Sebulan')}${chip('mode','week','Per minggu')}${chip('mode','date','Per tanggal')}${chip('mode','wd','Per hari')}</div></div>
+  <div class="field" id="cfWk"><label>Minggu</label><div class="chips" style="flex-wrap:wrap">${W.map((w,i)=>chip('wk',i,`Mg ${i+1} (${w[0]}–${w[w.length-1]})`)).join('')}</div></div>
+  <div class="field" id="cfDt"><label>Tanggal</label><div class="chips" style="flex-wrap:wrap">${Array.from({length:n},(_,i)=>chip('dt',i+1,i+1)).join('')}</div></div>
+  <div class="field" id="cfWd"><label>Hari</label><div class="chips" style="flex-wrap:wrap">${HR.map((h,i)=>chip('wd',i,h)).join('')}</div></div>
+  <div class="pvt" id="cfPv"></div>
+  <button class="btn danger" id="cfGo">Kosongkan</button>
+  <button class="btn ghost" style="margin-top:10px" id="cfSel">▦ Pilih sel sendiri (ketuk / geser)</button>
+  <button class="btn ghost" style="margin-top:10px" onclick="closeSheet()">Batal</button>`);
+  function days(){const out=[];for(let d=1;d<=n;d++){const wd=(new Date(y,m-1,d).getDay()+6)%7,wi=W.findIndex(w=>w.includes(d));
+    if(st.mode==='month'||(st.mode==='week'&&st.wk.has(String(wi)))||(st.mode==='date'&&st.dt.has(String(d)))||(st.mode==='wd'&&st.wd.has(String(wd))))out.push(d);}return out;}
+  function targets(){const us=st.mem.size?list.filter(u=>st.mem.has(u.username)):list,ds=days(),T=[];let lk=0;
+    us.forEach(u=>ds.forEach(d=>{const c=cellCode(ui.ym,u.username,d);if(!c)return;if(BD.isLockedCell(LK(),u.username,c)){lk++;return;}T.push({u:u.username,d,code:''});}));return {T,lk,us:us.length,ds:ds.length};}
+  function upd(){document.querySelectorAll('#sheetBody .chip').forEach(b=>{const k=b.dataset.k,v=b.dataset.v;b.classList.toggle('on',k==='mode'?st.mode===v:st[k].has(v));});
+    $('#cfWk').style.display=st.mode==='week'?'':'none';$('#cfDt').style.display=st.mode==='date'?'':'none';$('#cfWd').style.display=st.mode==='wd'?'':'none';
+    const t=targets();$('#cfPv').innerHTML=`<b>${t.T.length}</b> sel berisi akan dikosongkan (${t.us} member × ${t.ds} hari)${t.lk?` · <b>${t.lk}</b> terkunci dilewati`:''}. Bisa dibatalkan dengan Undo.`;
+    $('#cfGo').disabled=!t.T.length;}
+  document.querySelectorAll('#sheetBody .chip').forEach(b=>b.onclick=()=>{const k=b.dataset.k,v=b.dataset.v;if(k==='mode')st.mode=v;else{st[k].has(v)?st[k].delete(v):st[k].add(v);}upd();});
+  $('#cfGo').onclick=()=>{const t=targets();if(!t.T.length)return;closeSheet();
+    const lab=`Kosongkan ${t.T.length} sel (${st.mem.size?st.mem.size+' member':'semua member'}, ${{month:'sebulan',week:'per minggu',date:'per tanggal',wd:'per hari'}[st.mode]})`;
+    const r=applyCells(ui.ym,t.T,lab,{quiet:true});toast(`${r.done} sel dikosongkan · bisa di-Undo`);};
+  $('#cfSel').onclick=()=>{closeSheet();setSelMode(true);};
+  upd();
+}
+
+/* ---------- kunci isi shift: per member atau per kode shift ---------- */
+function lockForm(){
+  const L=LK(),st={m:new Set(L.members),c:new Set(L.codes)},list=users().filter(u=>u.aktif||L.members.includes(u.username));
+  const codes=[['AM','Pagi'],['MD1','Middle 1'],['MD2','Middle 2'],['MD','Middle'],['PM','Malam'],['EV','Event'],['O','Office'],['OFF','Libur'],['I','Izin'],['X','Request off']];
+  openSheet(`<h4>🔒 Kunci jadwal</h4><p class="muted" style="font-size:13px;margin:2px 0 12px">Sel yang dikunci tidak bisa diubah, dikosongkan, di-undo, atau diimpor sampai kuncinya dibuka. Berlaku untuk semua HP dan spreadsheet.</p>
+  <div class="field"><label>Kunci per member <small class="muted">(semua tanggal)</small></label><div class="chips" style="flex-wrap:wrap">${list.map(u=>`<button type="button" class="chip" data-k="m" data-v="${esc(u.username)}">${esc(u.nama)}</button>`).join('')}</div></div>
+  <div class="field"><label>Kunci per shift <small class="muted">(sel yang berisi kode ini)</small></label><div class="chips" style="flex-wrap:wrap">${codes.map(([c,l])=>`<button type="button" class="chip" data-k="c" data-v="${c}">${c} · ${l}</button>`).join('')}</div></div>
+  <div class="err" id="lkErr"></div>
+  <button class="btn" id="lkGo">Simpan kunci</button><button class="btn ghost" style="margin-top:10px" onclick="closeSheet()">Batal</button>`);
+  const upd=()=>document.querySelectorAll('#sheetBody .chip').forEach(b=>b.classList.toggle('on',st[b.dataset.k].has(b.dataset.v)));
+  document.querySelectorAll('#sheetBody .chip').forEach(b=>b.onclick=()=>{const s2=st[b.dataset.k];s2.has(b.dataset.v)?s2.delete(b.dataset.v):s2.add(b.dataset.v);upd();});upd();
+  $('#lkGo').onclick=async()=>{const body={members:[...st.m],codes:[...st.c]},b=$('#lkGo');b.classList.add('lock');
+    try{const x=await apiQ('setLocks',body,()=>{D.rules.locks=body;});
+      if(!x.ok){$('#lkErr').textContent=x.error;return;}
+      if(!x.queued&&x.locks)D.rules.locks=x.locks;store(K_CACHE,D);closeSheet();keepScroll(rSched);
+      toast((body.members.length||body.codes.length?`Kunci disimpan: ${body.members.length} member, ${body.codes.length} shift`:'Semua kunci dibuka')+(x.queued?' · di HP, dikirim saat online':''));if(!x.queued)sync(true);}
+    finally{b.classList.remove('lock');}};
+}
+function undoForm(){
+  openSheet(`<h4>Riwayat undo</h4><p class="muted" style="font-size:13px;margin:2px 0 12px">Jumlah langkah perubahan jadwal yang disimpan di HP ini untuk di-undo (maksimal 300). Sekarang tersimpan <b>${undoList().length}</b> langkah.</p>
+  <div class="field"><label>Jumlah langkah</label><div class="inp"><input id="umx" type="number" min="1" max="300" value="${undoMax()}"></div></div>
+  <div class="err" id="uerr"></div><button class="btn" id="usv">Simpan</button>
+  <button class="btn ghost" style="margin-top:10px" id="uclr">Hapus riwayat undo</button><button class="btn ghost" style="margin-top:10px" onclick="closeSheet()">Tutup</button>`);
+  $('#usv').onclick=()=>{const n=Math.floor(+$('#umx').value);if(!(n>=1&&n<=300)){$('#uerr').textContent='Isi angka 1 sampai 300';return;}store('bd_undo_max',n);undoSave(undoList());closeSheet();toast(`Undo menyimpan ${n} langkah terakhir`);if(ui.view==='acc')rAcc();};
+  $('#uclr').onclick=()=>{store(undoKey(),[]);closeSheet();toast('Riwayat undo dihapus');if(ui.view==='sched')keepScroll(rSched);};
 }
 function cycleCell(td){
   const [y,m]=ui.ym.split('-').map(Number),u=td.dataset.m,d=+td.dataset.d,cur=((D.months[ui.ym]||{})[u]||{})[d]||'';
@@ -1567,6 +1713,7 @@ function cycleCell(td){
 function cellLong(td){
   const u=td.dataset.m,d=+td.dataset.d,[y,m]=ui.ym.split('-').map(Number),ds=dstr(y,m,d);
   if(!isAdmin()){cellRequest(td);return;}
+  if(td.classList.contains('lk')){toast('Sel ini terkunci 🔒 — buka di menu Kunci');return;}
   const cur=((D.months[ui.ym]||{})[u]||{})[d]||'',ot=otOf(u,ds),usr=userBy(u),we=isWE(y,m,d)||isHol(y,m,d);
   const opts=[['AM','Pagi'],['MD1','Middle 1'],['MD2','Middle 2'],['MD','Middle'],['PM','Malam'],['EV','Event'],['O','Office'],['OFF','Libur'],['I','Izin'],['X','Request off']];
   openSheet(`<h4>${esc(usr?usr.nama:u)}</h4><p class="muted" style="font-size:13px;margin:2px 0 14px">${fmtTgl(ds)}${we?' · jam akhir pekan':''} · sekarang: <b>${cur||'kosong'}</b>${ot?` · lembur +${ot.jam} j`:''}</p>
@@ -1749,10 +1896,8 @@ $('#fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
           else{u=find(nm);if(!u){skip.add(nm);return;}}
           if(code==='IZIN')code='I';if(!BD.CODES.includes(code))return;ch.push({u:u.username,d,code});});}}
     if(!ch.length){toast('Format tidak dikenali (butuh baris "NAME" + tanggal)');return;}
-    toast('Mengunggah '+ch.length+' sel…');
-    const r=await api('saveCells',{ym:ui.ym,changes:ch});
-    if(!r.ok)toast(r.error);else toast(`Impor ${ch.length} sel ke ${MONTHS[m-1]} ${y}${skip.size?` · dilewati: ${[...skip].join(', ')}`:''}`);
-    sync(true);
+    const r=applyCells(ui.ym,ch,`Impor Excel ${MONTHS[m-1]} ${y}`,{quiet:true});
+    toast(`Impor ${r.done} sel ke ${MONTHS[m-1]} ${y}${r.locked?` · ${r.locked} terkunci dilewati`:''}${skip.size?` · nama tidak dikenal: ${[...skip].join(', ')}`:''} · bisa di-Undo`);
   }catch(err){toast('Gagal membaca file: '+err.message);}
 };
 
@@ -1904,6 +2049,7 @@ function rAcc(){
     <button class="set" id="sPw"><div class="si">${I.key}</div><div><b>Ganti password</b><span>Minimal 6 karakter</span></div>${I.chev}</button>
     ${isSA()?`<button class="set" id="sRule"><div class="si">${I.clock}</div><div><b>Aturan shift & lembur</b><span>Jam tiap shift, jam standar ${R().std} j, kelas</span></div>${I.chev}</button>`:''}
     <button class="set" id="sUpd"><div class="si">⬆</div><div><b>Update aplikasi</b><span>Versi ${APP_VERSION}${updInfo().latest&&BD.cmpVer(APP_VERSION,updInfo().latest)<0?` · <b style="color:var(--bad)">versi ${esc(updInfo().latest)} tersedia</b>`:''}</span></div>${I.chev}</button>
+    ${isAdmin()?`<button class="set" id="sUndo"><div class="si">↶</div><div><b>Riwayat undo</b><span>${undoMax()} langkah terakhir (maks 300)</span></div>${I.chev}</button>`:''}
     <button class="set" id="sSync"><div class="si">${I.sync}</div><div><b>Sinkronkan sekarang</b><span>Otomatis tiap 30 detik saat aplikasi dibuka</span></div>${I.chev}</button>
     ${(isSA()||!CFG.url)&&CFG.url!=='gas'?`<button class="set" id="sSrv"><div class="si">${I.db}</div><div><b>Server</b><span>${CFG.url?'Google Sheets terhubung':'Mode demo'}</span></div>${I.chev}</button>`:''}
   </div>
@@ -1912,6 +2058,7 @@ function rAcc(){
   $('#sPw').onclick=()=>pwForm(false);
   const sr=$('#sRule');if(sr)sr.onclick=()=>ruleForm(false);
   $('#sSync').onclick=()=>{sync(true);toast('Menyinkronkan…');};
+  const su=$('#sUndo');if(su)su.onclick=undoForm;
   $('#sUpd').onclick=updateInfo;
   const ss=$('#sSrv');if(ss)ss.onclick=()=>serverForm();
   $('#sOut').onclick=()=>confirmSheet('Keluar dari akun?','Anda perlu login lagi untuk membuka jadwal.','Keluar',()=>logout());
