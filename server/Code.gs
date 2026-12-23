@@ -1,5 +1,5 @@
 /**
- * BLUE DOORS SHIFT v0.8.6 — Server Google Apps Script
+ * BLUE DOORS SHIFT v0.8.7 — Server Google Apps Script
  * Cara pakai singkat:
  *  1. Tempel seluruh kode ini di Ekstensi > Apps Script (ganti isi Code.gs).
  *  2. Pilih fungsi "setupBlueDoors" lalu klik Run (sekali saja).
@@ -56,7 +56,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.6';
+  var SERVER_VERSION = '0.8.7';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -66,7 +66,7 @@ var BD = (function () {
   function defaultPassword(nama) { return String(nama).toLowerCase().replace(/[^a-z0-9]/g, '') + '123'; }
   function defRules() {
     return {
-      std: 8, lemCasual: false, autoLem: true, locks: { members: [], codes: [] },
+      std: 8, lemCasual: false, autoLem: true, locks: { members: [], codes: [] }, special: [],
       classes: ['Full Time', 'Part Time', 'Casual', 'Trainee', 'Supervisor'],
       AM: { wd: ['05:30', '13:30'], we: ['05:30', '13:30'] },
       MD: { wd: ['12:00', '20:00'], we: ['12:00', '20:00'] },
@@ -153,6 +153,7 @@ var BD = (function () {
         case 'setEvent': out = this.setEvent(me, req); break;
         case 'setVisible': out = this.setVisible(me, req); break;
         case 'setLocks': out = this.setLocks(me, req); break;
+        case 'setSpecial': out = this.setSpecial(me, req); break;
         default: throw err('Aksi tidak dikenal: ' + a);
       }
       out.ok = true; return out;
@@ -266,7 +267,7 @@ var BD = (function () {
     if (!vre.test(base.app.latest) || !vre.test(base.app.min)) throw err('Format versi harus angka, mis. 0.6 atau 1.0.2');
     if (base.app.url && !/^https:\x2f\x2f/.test(base.app.url)) throw err('Link APK harus diawali https://');
     base.classes = (r.classes || base.classes).map(function (c) { return String(c).trim(); }).filter(Boolean);
-    var db = this.db; db.lock(function () { base.locks = ((db.snapshot().rules || {}).locks) || { members: [], codes: [] }; db.saveRules(base); });
+    var db = this.db; db.lock(function () { var cur = db.snapshot().rules || {}; base.locks = cur.locks || { members: [], codes: [] }; base.special = cur.special || []; db.saveRules(base); });
     return { rules: base };
   };
 
@@ -279,6 +280,38 @@ var BD = (function () {
     var mem = (req.members || []).map(String).filter(function (u, i, a) { return us[u] && a.indexOf(u) === i; });
     var cod = (req.codes || []).map(function (x) { return String(x).toUpperCase(); }).filter(function (x, i, a) { return CODES.indexOf(x) >= 0 && a.indexOf(x) === i; });
     return this.db.lock(function () { var R = JSON.parse(JSON.stringify(self.db.snapshot().rules || defRules())); R.locks = { members: mem, codes: cod }; self.db.saveRules(R); return { locks: R.locks }; });
+  };
+  /* ---------- jam kerja khusus: jam shift berbeda untuk rentang tanggal (mis. hari besar akhir tahun) ---------- */
+  var SP_CODES = ['AM', 'MD1', 'MD2', 'MD', 'PM', 'EV', 'O'];
+  Core.prototype.setSpecial = function (me, req) {
+    this.need(me, 'Admin');
+    var re = /^([01]\d|2[0-3]):[0-5]\d$/, list = Array.isArray(req.list) ? req.list : [], out = [], seen = {};
+    if (list.length > 30) throw err('Maksimal 30 periode jam khusus');
+    list.forEach(function (p, i) {
+      var nama = String(p.nama || '').trim().slice(0, 40) || ('Periode ' + (i + 1)), a = String(p.dari || ''), b = String(p.sampai || a);
+      parseDate(a); parseDate(b);
+      if (b < a) throw err('"' + nama + '": tanggal sampai harus sesudah tanggal dari');
+      if ((new Date(b) - new Date(a)) / 864e5 > 62) throw err('"' + nama + '": maksimal 62 hari per periode');
+      var jam = {}, n = 0;
+      Object.keys(p.jam || {}).forEach(function (k) {
+        var c = String(k).toUpperCase(), v = p.jam[k] || [];
+        if (SP_CODES.indexOf(c) < 0) throw err('Kode ' + c + ' tidak bisa diberi jam khusus');
+        if (!re.test(v[0]) || !re.test(v[1])) throw err('"' + nama + '" ' + c + ': jam harus format HH:MM');
+        var d = toMin(v[1]) - toMin(v[0]); if (d <= 0) d += 1440;
+        if (d > 16 * 60) throw err('"' + nama + '" ' + c + ': lebih dari 16 jam');
+        jam[c] = [v[0], v[1]]; n++;
+      });
+      if (!n) throw err('"' + nama + '": pilih minimal satu shift');
+      // tanggal yang sama tidak boleh punya dua jam khusus untuk shift yang sama
+      for (var t = new Date(a + 'T00:00:00Z'); t <= new Date(b + 'T00:00:00Z'); t = new Date(t.getTime() + 864e5)) {
+        var ds = t.toISOString().slice(0, 10);
+        Object.keys(jam).forEach(function (c) { if (seen[ds + c]) throw err(c + ' tanggal ' + ds + ' sudah diatur di "' + seen[ds + c] + '"'); seen[ds + c] = nama; });
+      }
+      out.push({ nama: nama, dari: a, sampai: b, jam: jam });
+    });
+    out.sort(function (x, y) { return x.dari < y.dari ? -1 : 1; });
+    var self = this;
+    return this.db.lock(function () { var Rr = JSON.parse(JSON.stringify(self.db.snapshot().rules || defRules())); Rr.special = out; self.db.saveRules(Rr); return { special: out }; });
   };
   Core.prototype.canManage = function (me, target, newRole) {
     if (me.role === 'Super Admin') return true;
@@ -471,13 +504,23 @@ var BD = (function () {
   function hhmm(min) { min = ((min % 1440) + 1440) % 1440; return pad(Math.floor(min / 60)) + ':' + pad(min % 60); }
   function indexEvent(list) { var o = {}; (list || []).forEach(function (l) { if (l.mulai && l.selesai) o[l.username + '|' + l.tanggal] = l; }); return o; }
   function eventOf(u, ds, ctx) { if (!u || !ctx) return null; var ix = ctx._ei || (ctx._ei = indexEvent(ctx.events)); return ix[u + '|' + ds] || null; }
+  /** jam khusus untuk kode & tanggal ini → {p: periode, t: [menitMulai, menitSelesai]} atau null */
+  function specialOf(code, ds, R) {
+    var L = (R && R.special) || [];
+    for (var i = 0; i < L.length; i++) {
+      var p = L[i], v = p.jam && p.jam[code];
+      if (v && ds >= p.dari && ds <= p.sampai) { var a = toMin(v[0]), b = toMin(v[1]); if (b <= a) b += 1440; return { p: p, t: [a, b] }; }
+    }
+    return null;
+  }
   function shiftMin(code, ds, ctx, u) {
     var R = ctx.rules || defRules(), r = R[code]; if (!r) return null;
     if (code === 'EV') {
       var ev = eventOf(u, ds, ctx);
       if (ev) { var a0 = toMin(ev.mulai), b0 = toMin(ev.selesai); if (b0 <= a0) b0 += 1440; return [a0, b0]; }
-      return [14 * 60, 14 * 60 + (+r.h || 0) * 60];
     }
+    var sp = specialOf(code, ds, R); if (sp) return sp.t;
+    if (code === 'EV') return [14 * 60, 14 * 60 + (+r.h || 0) * 60];
     if (r.h != null) return null;
     var p = ds.split('-').map(Number), we = isWE(p[0], p[1], p[2]) || (ctx.holidays || []).indexOf(ds) >= 0;
     var t = we ? r.we : r.wd, a = toMin(t[0]), b = toMin(t[1]); if (b < a) b += 1440;
@@ -498,6 +541,7 @@ var BD = (function () {
   function durOf(code, ds, ctx, u) {
     var R = ctx.rules || defRules(), r = R[code]; if (!r) return 0;
     if (code === 'EV') { var s0 = shiftMin(code, ds, ctx, u); return (s0[1] - s0[0]) / 60; }
+    var sp = specialOf(code, ds, R); if (sp) return (sp.t[1] - sp.t[0]) / 60;
     if (r.h != null) return +r.h;
     var s = shiftMin(code, ds, ctx); return (s[1] - s[0]) / 60;
   }
@@ -532,7 +576,7 @@ var BD = (function () {
 
   return {
     VERSION: SERVER_VERSION, Core: Core, sha256: sha256, hmac: hmac, WORK: WORK, CODES: CODES, ROLES: ROLES, REQ_TYPES: REQ_TYPES,
-    rank: rank, cmpVer: cmpVer, defaultPassword: defaultPassword, defRules: defRules, lockOf: lockOf, isLockedCell: isLockedCell, publicUser: publicUser,
+    rank: rank, cmpVer: cmpVer, defaultPassword: defaultPassword, defRules: defRules, specialOf: specialOf, SP_CODES: SP_CODES, lockOf: lockOf, isLockedCell: isLockedCell, publicUser: publicUser,
     dateRange: dateRange, fmtDate: fmtDate, toMin: toMin, isWE: isWE, dstr: dstr, hhmm: hhmm,
     shiftMin: shiftMin, otRange: otRange, otSplit: otSplit, durOf: durOf, indexLembur: indexLembur, indexEvent: indexEvent, eventOf: eventOf, monthStats: monthStats, rangeStats: rangeStats
   };
@@ -834,9 +878,19 @@ SheetDB.prototype.setHoliday = function (date, on, ket) {
 };
 SheetDB.prototype.rules = function () {
   var R = BD.defRules(), sh = this.sheet(TAB_RULES); if (!sh) return R;
-  var v = sh.getDataRange().getValues();
+  var v = sh.getDataRange().getValues(), inSp = false, spIx = {};
   for (var r = 1; r < v.length; r++) {
     var k = this.str(v[r][0]);
+    if (k === 'Jam kerja khusus (nama periode)') { inSp = true; continue; }
+    if (inSp) {   // baris: Nama | Dari | Sampai | Kode | Mulai | Selesai
+      if (!k) continue;
+      var a = this.str(v[r][1]), b = this.str(v[r][2]) || a, c = this.str(v[r][3]).toUpperCase(), t1 = this.time(v[r][4]), t2 = this.time(v[r][5]);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || BD.SP_CODES.indexOf(c) < 0 || !/^\d{2}:\d{2}$/.test(t1) || !/^\d{2}:\d{2}$/.test(t2)) continue;
+      var key = k + '|' + a + '|' + b, p = spIx[key];
+      if (!p) { p = spIx[key] = { nama: k, dari: a, sampai: b, jam: {} }; R.special.push(p); }
+      p.jam[c] = [t1, t2];
+      continue;
+    }
     if (['AM', 'MD', 'MD1', 'MD2', 'PM'].indexOf(k) >= 0) {
       R[k] = { wd: [this.time(v[r][1]), this.time(v[r][2])], we: [this.time(v[r][3]), this.time(v[r][4])] };
     } else if (k === 'EV' || k === 'O') R[k] = { h: +v[r][5] || 0 };
@@ -874,6 +928,11 @@ SheetDB.prototype.saveRules = function (R) {
   sh.getRange(23, 1, 3, 2).setValues([['Kunci jadwal', 'Nilai'], ['Kunci member', (L.members || []).join(', ')], ['Kunci kode shift', (L.codes || []).join(', ')]]);
   sh.getRange(23, 1, 1, 2).setFontWeight('bold').setBackground('#F1F4FB');
   sh.getRange(22, 1).setValue('Kunci: username member (semua tanggalnya tidak bisa diubah) dan kode shift (sel berisi kode itu tidak bisa diubah). Pisahkan dengan koma.');
+  var sp = [['Jam kerja khusus (nama periode)', 'Dari (YYYY-MM-DD)', 'Sampai', 'Kode', 'Mulai', 'Selesai']];
+  (R.special || []).forEach(function (p) { Object.keys(p.jam).forEach(function (c) { sp.push([p.nama, p.dari, p.sampai, c, p.jam[c][0], p.jam[c][1]]); }); });
+  sh.getRange(27, 1).setValue('Jam kerja khusus: jam shift berbeda untuk rentang tanggal (mis. hari besar). Diatur dari aplikasi: Akun → Jam kerja khusus. Satu baris per shift.');
+  sh.getRange(28, 1, sp.length, 6).setNumberFormat('@').setValues(sp);
+  sh.getRange(28, 1, 1, 6).setFontWeight('bold').setBackground('#FFF1DC');
   sh.setColumnWidths(1, 6, 150);
   this.invalidate();
 };
@@ -1031,6 +1090,12 @@ SheetDB.prototype.renderView = function (ym, noMirror) {
     [1, 3, 7, 9].forEach(function (c) { fw[r][c] = 'bold'; });
   });
   borders.push([lgStart + 1, 2, 7, 4], [lgStart + 1, 8, 7, 4]);
+  var ms = ym + '-01', me = ym + '-' + ('0' + n).slice(-2);
+  (R.special || []).filter(function (p) { return p.sampai >= ms && p.dari <= me; }).forEach(function (p) {
+    var r = line(); fw[r][1] = 'bold'; fc[r][1] = '#B45309';
+    rows[r][1] = 'JAM KHUSUS ' + p.nama.toUpperCase() + ' (' + p.dari.slice(8) + '/' + p.dari.slice(5, 7) + ' – ' + p.sampai.slice(8) + '/' + p.sampai.slice(5, 7) + '): ' +
+      Object.keys(p.jam).map(function (c) { return c + ' ' + p.jam[c][0] + ' - ' + p.jam[c][1]; }).join(' · ');
+  });
   var f = line(); rows[f][1] = 'Kode shift bisa diketik langsung di tabel ini (AM, MD1, MD2, MD, PM, EV, O, I, OFF, X = Request off; hapus = kosong). Lembur diatur di aplikasi. "+2" = lembur tambahan 2 jam. LEMBUR dalam jam.'; fc[f][1] = '#666666';
   var H = rows.length;
   var pack = { rows: rows, bg: bg, fc: fc, fw: fw, borders: borders, f: f, W: W };

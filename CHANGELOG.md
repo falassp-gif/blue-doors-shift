@@ -1,5 +1,10 @@
 # Catatan rilis
 
+## 0.9.3 (aplikasi) + server 0.8.7 — 2026-12-23
+- **Jam kerja khusus**: periode bernama (mis. Natal 24–26 Des) dengan jam mulai/selesai berbeda per shift (AM, MD1, MD2, MD, PM, EV, O). Jam kerja, lembur otomatis, rentang lembur, dan rekap mengikuti jam ini; shift lain tetap jam biasa.
+- Tanggal berjam khusus diberi tanda ⏰ di tabel jadwal, dengan keterangan di bawah tabel, di ekspor Excel, dan di tab Tampilan.
+- Disimpan di tab Aturan mulai baris 27. Diatur oleh Admin / Super Admin dari Akun → Jam kerja khusus.
+
 ## 0.9.2 (aplikasi) + server 0.8.6 — 2026-12-13
 - **Kosongkan jadwal**: pilih member (atau semua) dan rentang sebulan / per minggu / per tanggal / per hari; atau mode **Pilih sel** (ketuk atau geser kotak) lalu Kosongkan atau Isi shift.
 - **Undo** perubahan jadwal (ketuk, pilih, kosongkan, impor), hingga 300 langkah; jumlah diatur di Akun → Riwayat undo. Ctrl+Z di browser.

@@ -1,10 +1,10 @@
 {
-  "version": "0.9.2",
+  "version": "0.9.3",
   "min": "0.9",
   "shell": 2,
-  "server": "0.8.6",
-  "date": "2026-12-13",
-  "notes": "Kosongkan jadwal (per member, tanggal, hari, minggu, sebulan, atau pilih sel dengan ketuk/geser), Undo hingga 300 langkah, dan Kunci jadwal per member atau per shift.",
+  "server": "0.8.7",
+  "date": "2026-12-23",
+  "notes": "Jam kerja khusus: atur jam shift berbeda untuk rentang tanggal (mis. Natal & Tahun Baru) dari Akun → Jam kerja khusus.",
   "apk": "https://raw.githubusercontent.com/falassp-gif/blue-doors-shift/main/apk/BlueDoorsShift-v0.9.2.apk",
   "ui": "apk/ui.html",
   "web": "web/Index.html"
