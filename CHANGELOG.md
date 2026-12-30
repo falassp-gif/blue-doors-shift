@@ -1,5 +1,11 @@
 # Catatan rilis
 
+## 0.9.4 (aplikasi) + server 0.8.8 — 2026-12-30
+- **Pilih sel**: gambar kotak di area yang diinginkan; semua sel yang kena kotak terpilih saat jari dilepas. Ketuk tetap memilih/melepas satu sel.
+- **Perbaikan gulir** di mode Pilih sel: usap kolom nama, pakai tombol **✋ Geser**, atau tarik kotak sampai tepi (tabel menggulir sendiri, dari tanggal 1–15 terus ke 16–31).
+- **Urutan member**: Member → **↕ Atur urutan** (Admin / Super Admin). Dipakai di jadwal, ekspor, daftar akun, dan spreadsheet Tampilan. Disimpan di tab Aturan baris 26.
+- Daftar akun: member yang tampil di jadwal selalu di atas; yang disembunyikan / nonaktif di bawah.
+
 ## 0.9.3 (aplikasi) + server 0.8.7 — 2026-12-23
 - **Jam kerja khusus**: periode bernama (mis. Natal 24–26 Des) dengan jam mulai/selesai berbeda per shift (AM, MD1, MD2, MD, PM, EV, O). Jam kerja, lembur otomatis, rentang lembur, dan rekap mengikuti jam ini; shift lain tetap jam biasa.
 - Tanggal berjam khusus diberi tanda ⏰ di tabel jadwal, dengan keterangan di bawah tabel, di ekspor Excel, dan di tab Tampilan.

@@ -326,7 +326,13 @@ nav.tabs{padding:0 4px;justify-content:space-between}
 .xl td.lk{position:relative}
 .xl td.lk::after{content:'🔒';position:absolute;right:1px;top:-1px;font-size:7px;opacity:.75}
 .xl td.xc.sel{outline:3px solid #E8901C!important;outline-offset:-3px;background-image:linear-gradient(rgba(232,144,28,.38),rgba(232,144,28,.38))!important}
-.xwrap.selmode{touch-action:none;user-select:none;-webkit-user-select:none}
+.xwrap.selmode{position:relative;user-select:none;-webkit-user-select:none}
+.xwrap.selmode:not(.pan) td.xc{touch-action:none;cursor:crosshair}
+.marq{position:absolute;z-index:3;border:2px solid #E8901C;background:rgba(232,144,28,.2);border-radius:3px;pointer-events:none}
+.orow{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--line)}
+.orow b{flex:1;font-size:14px}.orow i{font-style:normal;width:24px;color:var(--mut);font-size:12px}
+.orow button{width:40px;height:36px;border-radius:11px;background:var(--bg);font-weight:800}
+#ordList{counter-reset:o}.orow i::before{counter-increment:o;content:counter(o)}
 .selbar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#FFF6EA;border:1px solid #F3D3A4;border-radius:14px;padding:8px 10px;margin:4px 0 8px;font-size:12.5px;color:#7A4A06}
 .xl th.spc{box-shadow:inset 0 -3px 0 #F59E0B}
 .xl th.spc::after{content:'⏰';display:block;font-size:7px;line-height:1;margin-top:-1px}
@@ -468,7 +474,7 @@ var BD = (function () {
   }
 
   /* ---------- konstanta ---------- */
-  var SERVER_VERSION = '0.8.7';
+  var SERVER_VERSION = '0.8.8';
   var WORK = ['AM', 'MD', 'MD1', 'MD2', 'PM', 'EV', 'O'];
   var CODES = WORK.concat(['OFF', 'I', 'C', 'X']);
   var ROLES = ['Super Admin', 'Admin', 'Member'];
@@ -478,7 +484,7 @@ var BD = (function () {
   function defaultPassword(nama) { return String(nama).toLowerCase().replace(/[^a-z0-9]/g, '') + '123'; }
   function defRules() {
     return {
-      std: 8, lemCasual: false, autoLem: true, locks: { members: [], codes: [] }, special: [],
+      std: 8, lemCasual: false, autoLem: true, locks: { members: [], codes: [] }, special: [], urut: [],
       classes: ['Full Time', 'Part Time', 'Casual', 'Trainee', 'Supervisor'],
       AM: { wd: ['05:30', '13:30'], we: ['05:30', '13:30'] },
       MD: { wd: ['12:00', '20:00'], we: ['12:00', '20:00'] },
@@ -565,6 +571,7 @@ var BD = (function () {
         case 'setEvent': out = this.setEvent(me, req); break;
         case 'setVisible': out = this.setVisible(me, req); break;
         case 'setLocks': out = this.setLocks(me, req); break;
+        case 'setOrder': out = this.setOrder(me, req); break;
         case 'setSpecial': out = this.setSpecial(me, req); break;
         default: throw err('Aksi tidak dikenal: ' + a);
       }
@@ -679,7 +686,7 @@ var BD = (function () {
     if (!vre.test(base.app.latest) || !vre.test(base.app.min)) throw err('Format versi harus angka, mis. 0.6 atau 1.0.2');
     if (base.app.url && !/^https:\x2f\x2f/.test(base.app.url)) throw err('Link APK harus diawali https:\/\/');
     base.classes = (r.classes || base.classes).map(function (c) { return String(c).trim(); }).filter(Boolean);
-    var db = this.db; db.lock(function () { var cur = db.snapshot().rules || {}; base.locks = cur.locks || { members: [], codes: [] }; base.special = cur.special || []; db.saveRules(base); });
+    var db = this.db; db.lock(function () { var cur = db.snapshot().rules || {}; base.locks = cur.locks || { members: [], codes: [] }; base.special = cur.special || []; base.urut = cur.urut || []; db.saveRules(base); });
     return { rules: base };
   };
 
@@ -692,6 +699,23 @@ var BD = (function () {
     var mem = (req.members || []).map(String).filter(function (u, i, a) { return us[u] && a.indexOf(u) === i; });
     var cod = (req.codes || []).map(function (x) { return String(x).toUpperCase(); }).filter(function (x, i, a) { return CODES.indexOf(x) >= 0 && a.indexOf(x) === i; });
     return this.db.lock(function () { var R = JSON.parse(JSON.stringify(self.db.snapshot().rules || defRules())); R.locks = { members: mem, codes: cod }; self.db.saveRules(R); return { locks: R.locks }; });
+  };
+  /* ---------- urutan akun: member yang tampil di jadwal selalu di atas, lalu menurut rules.urut (yang belum diatur menyusul) ---------- */
+  function sortUsers(users, rules) {
+    var ix = {}; ((rules && rules.urut) || []).forEach(function (u, i) { ix[u] = i + 1; });
+    function key(u) { return (u.tampil !== false && u.aktif ? 0 : 1e6) + (ix[u.username] || 1e5); }
+    return users.map(function (u, i) { return [key(u), i, u]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+  }
+  Core.prototype.setOrder = function (me, req) {
+    this.need(me, 'Admin');
+    var db = this.db;
+    return db.lock(function () {
+      var us = {}; db.users().forEach(function (u) { us[u.username] = 1; });
+      var R = JSON.parse(JSON.stringify(db.snapshot().rules || defRules()));
+      R.urut = (req.order || []).map(String).filter(function (u, i, a) { return us[u] && a.indexOf(u) === i; });
+      db.saveRules(R); if (db.refreshViews) db.refreshViews();
+      return { urut: R.urut };
+    });
   };
   /* ---------- jam kerja khusus: jam shift berbeda untuk rentang tanggal (mis. hari besar akhir tahun) ---------- */
   var SP_CODES = ['AM', 'MD1', 'MD2', 'MD', 'PM', 'EV', 'O'];
@@ -758,6 +782,8 @@ var BD = (function () {
       }
       if (!isNew && oldName !== uname) { self.db.renameUser(oldName, uname); u._renamed = oldName; }
       self.db.saveUser(u, isNew);
+      var R = self.db.snapshot().rules || {}, at = !isNew && oldName !== uname ? (R.urut || []).indexOf(oldName) : -1;
+      if (at >= 0) { R = JSON.parse(JSON.stringify(R)); R.urut[at] = uname; self.db.saveRules(R); }
       return { user: publicUser(u), defaultPassword: isNew && !d.password ? defaultPassword(nama) : undefined };
     });
   };
@@ -988,7 +1014,7 @@ var BD = (function () {
 
   return {
     VERSION: SERVER_VERSION, Core: Core, sha256: sha256, hmac: hmac, WORK: WORK, CODES: CODES, ROLES: ROLES, REQ_TYPES: REQ_TYPES,
-    rank: rank, cmpVer: cmpVer, defaultPassword: defaultPassword, defRules: defRules, specialOf: specialOf, SP_CODES: SP_CODES, lockOf: lockOf, isLockedCell: isLockedCell, publicUser: publicUser,
+    rank: rank, cmpVer: cmpVer, defaultPassword: defaultPassword, defRules: defRules, specialOf: specialOf, SP_CODES: SP_CODES, sortUsers: sortUsers, lockOf: lockOf, isLockedCell: isLockedCell, publicUser: publicUser,
     dateRange: dateRange, fmtDate: fmtDate, toMin: toMin, isWE: isWE, dstr: dstr, hhmm: hhmm,
     shiftMin: shiftMin, otRange: otRange, otSplit: otSplit, durOf: durOf, indexLembur: indexLembur, indexEvent: indexEvent, eventOf: eventOf, monthStats: monthStats, rangeStats: rangeStats
   };
@@ -1060,7 +1086,7 @@ function bdSeedData(seed, rand, today) {
 <script>
 /* ================== KONFIG ================== */
 const SEED3 = {"users":[{"username":"aditya","nama":"Aditya","kode":"AD","kelas":"Full Time","role":"Admin"},{"username":"ashari","nama":"Ashari","kode":"AS","kelas":"Full Time","role":"Super Admin"},{"username":"ananda","nama":"Ananda","kode":"AN","kelas":"Full Time","role":"Admin"},{"username":"wawan","nama":"Wawan","kode":"WA","kelas":"Full Time","role":"Admin"},{"username":"salfa","nama":"Salfa","kode":"SA","kelas":"Full Time","role":"Member"},{"username":"dinda","nama":"Dinda","kode":"DI","kelas":"Full Time","role":"Member"},{"username":"nathan","nama":"Nathan","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"naufal","nama":"Naufal","kode":"NA","kelas":"Full Time","role":"Member"},{"username":"asrori","nama":"Asrori","kode":"AS","kelas":"Casual","role":"Member"},{"username":"ci","nama":"CI","kode":"CI","kelas":"Casual","role":"Member"},{"username":"da","nama":"DA","kode":"DA","kelas":"Casual","role":"Member"}],"months":{"2026-11":{"aditya":{"1":"AM","2":"AM","3":"AM","4":"O","5":"MD1","6":"AM","7":"OFF","8":"MD","9":"MD2","10":"MD2","11":"O","12":"OFF","13":"PM","14":"PM","15":"PM","16":"PM","17":"PM","18":"O","19":"OFF","20":"OFF","21":"AM","22":"AM","23":"AM","24":"MD1","25":"O","26":"OFF","27":"AM","28":"AM","29":"AM","30":"AM"},"ashari":{"1":"AM","2":"MD1","3":"OFF","4":"AM","5":"PM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"PM","13":"MD","14":"AM","15":"AM","16":"OFF","17":"AM","18":"PM","19":"PM","20":"OFF","21":"MD","22":"MD","23":"PM","24":"MD2","25":"OFF","26":"MD1","27":"PM","28":"PM","29":"PM","30":"OFF"},"ananda":{"1":"MD","2":"OFF","3":"MD1","4":"PM","5":"PM","6":"PM","7":"PM","8":"OFF","9":"AM","10":"MD1","11":"MD1","12":"MD1","13":"OFF","14":"AM","15":"AM","16":"AM","17":"X","18":"MD2","19":"MD2","20":"PM","21":"PM","22":"OFF","23":"AM","24":"AM","25":"AM","26":"AM","27":"EV","28":"MD","29":"MD","30":"OFF"},"wawan":{"1":"PM","2":"MD2","3":"MD2","4":"OFF","5":"AM","6":"PM","7":"PM","8":"PM","9":"OFF","10":"AM","11":"AM","12":"AM","13":"AM","14":"AM","15":"AM","16":"AM","17":"PM","18":"OFF","19":"PM","20":"PM","21":"PM","22":"PM","23":"MD2","24":"OFF","25":"MD2","26":"MD2","27":"PM","28":"PM","29":"OFF","30":"PM"},"salfa":{"1":"PM","2":"PM","3":"OFF","4":"MD1","5":"AM","6":"AM","7":"AM","8":"AM","9":"MD1","10":"OFF","11":"PM","12":"PM","13":"PM","14":"PM","15":"PM","16":"OFF","17":"AM","18":"AM","19":"AM","20":"AM","21":"OFF","22":"AM","23":"AM","24":"AM","25":"AM","26":"AM","27":"X","28":"X","29":"PM","30":"MD2"},"dinda":{"1":"X","2":"X","3":"PM","4":"MD2","5":"MD2","6":"MD","7":"MD","8":"OFF","9":"I","10":"I","11":"MD2","12":"MD2","13":"PM","14":"OFF","15":"MD","16":"MD2","17":"MD2","18":"PM","19":"X","20":"MD","21":"AM","22":"PM","23":"PM","24":"PM","25":"PM","26":"OFF","27":"AM","28":"AM","29":"PM","30":"PM"},"nathan":{"1":"X","2":"OFF","3":"OFF","4":"OFF","5":"OFF","6":"OFF","7":"AM","8":"AM","9":"PM","10":"PM","11":"PM","12":"OFF","13":"AM","14":"MD","15":"X","16":"MD1","17":"MD1","18":"MD1","19":"MD1","20":"AM","21":"OFF","22":"AM","23":"OFF","24":"OFF","25":"MD1","26":"OFF","27":"AM","28":"AM","29":"AM","30":"MD1"},"naufal":{"1":"AM","2":"AM","3":"AM","4":"AM","5":"OFF","6":"AM","7":"AM","8":"AM","9":"AM","10":"OFF","11":"OFF","12":"AM","13":"AM","14":"PM","15":"PM","16":"PM","17":"OFF","18":"AM","19":"AM","20":"AM","21":"AM","22":"PM","23":"OFF","24":"PM","25":"PM","26":"PM","27":"EV","28":"OFF","29":"AM","30":"AM"},"da":{"1":"PM"},"ci":{"2":"PM","3":"PM","4":"PM","8":"PM","9":"PM"},"asrori":{"10":"PM","20":"PM","21":"PM","26":"PM","27":"PM","28":"PM"}}}};
-const APP_VERSION = '0.9.3';
+const APP_VERSION = '0.9.4';
 const DEFAULT_URL = '__SERVER_URL__'.indexOf('__') === 0 ? '' : '__SERVER_URL__';
 const K_CFG='bd_cfg_v3',K_SES='bd_session_v3',K_CACHE='bd_cache_v3',K_MOCK='bd_mock_v3';
 function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
@@ -1319,7 +1345,7 @@ function syncInfo(){
   <button class="btn" id="siRetry">Coba sinkron lagi</button>`);
   $('#siRetry').onclick=()=>{closeSheet();sync(true);};
 }
-function safeRender(){const a=document.activeElement;if(a&&a.closest&&a.closest('.view')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){dirtyView=true;return;}render();}
+function safeRender(){if(ui.draw){dirtyView=true;return;}const a=document.activeElement;if(a&&a.closest&&a.closest('.view')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){dirtyView=true;return;}render();}
 setInterval(()=>{if(document.visibilityState==='visible'&&$('#app').classList.contains('on')&&!pending.length)sync();},30000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('#app').classList.contains('on'))sync();});
 
@@ -1352,14 +1378,14 @@ function go(v){
   render();
   const vw=$('#v-'+(v==='rekap'?'home':v));if(vw)vw.scrollTop=0;
 }
-function render(){dirtyView=false;if(!$('#app').classList.contains('on'))return;
+function render(){dirtyView=false;ui.draw=false;if(!$('#app').classList.contains('on'))return;
   if(!D){document.querySelector('.view.on').innerHTML=lastErr?`<div class="empty" style="padding-top:60px"><b style="color:var(--bad)">Data belum bisa dimuat</b><br><br>${esc(lastErr)}<br><br><button class="btn sm" onclick="sync(true)" style="margin:0 auto">Coba lagi</button></div>`:'<div class="empty" style="padding-top:80px">Memuat data…</div>';return;}
   ({home:()=>rHome(false),rekap:()=>rHome(true),sched:rSched,mon:rMon,req:rReq,member:rMember,acc:rAcc})[ui.view]();}
 
 /* ================== PERHITUNGAN ================== */
 function R(){return (D&&D.rules)||BD.defRules()}
-function users(){return (D&&D.users)||[]}
-function userBy(u){return users().find(x=>x.username===u)}
+function users(){return BD.sortUsers((D&&D.users)||[],R())}
+function userBy(u){return ((D&&D.users)||[]).find(x=>x.username===u)}
 function isWE(y,m,d){const w=new Date(y,m-1,d).getDay();return w===0||w===5||w===6}
 function isHol(y,m,d){return !!D&&D.holidays.includes(dstr(y,m,d))}
 function ctx(){if(!D)return {};if(!D._li)Object.defineProperty(D,'_li',{value:BD.indexLembur(D.lembur||[]),enumerable:false,writable:true});if(!D._ei)Object.defineProperty(D,'_ei',{value:BD.indexEvent(D.events||[]),enumerable:false,writable:true});return D;}
@@ -1616,34 +1642,46 @@ function rSched(){
   <div class="xbar"><button class="btn sm ghost" data-x="xlsx">⬇ Excel</button><button class="btn sm ghost" data-x="pdf">⬇ PDF</button><button class="btn sm ghost" data-x="jpg">⬇ JPG</button>${adm?`<button class="btn sm ghost" id="impBtn">${I.up.replace('<svg','<svg width="15" height="15"')} Impor</button>`:''}</div>
   <p class="tiny" style="margin:2px 4px 8px">${adm?'<b>Ketuk</b> sel untuk mengganti shift berurutan (AM → MD1 → MD2 → PM → OFF → kosong; Jum–Min: AM → MD → PM → OFF). <b>Tahan</b> sel untuk memilih shift lain atau mencatat lembur. Ketuk angka tanggal untuk tanggal merah.':'Baris Anda ditandai biru. Ketuk sel di baris Anda untuk mengajukan request.'} Geser tabel ke kanan untuk kolom total.</p>
   ${adm?`<div class="xbar xtools"><button class="btn sm ghost" id="tUndo" ${undoList().length?'':'disabled'}>↶ Undo${undoList().length?` (${undoList().length})`:''}</button><button class="btn sm ghost" id="tClr">🧹 Kosongkan</button><button class="btn sm ${ui.selMode?'':'ghost'}" id="tSel">▦ ${ui.selMode?'Selesai pilih':'Pilih sel'}</button><button class="btn sm ghost" id="tLock">🔒 Kunci${LK().members.length+LK().codes.length?` (${LK().members.length+LK().codes.length})`:''}</button></div>`:''}
-  ${adm&&ui.selMode?`<div class="selbar" id="selBar"><span id="selN"></span><button class="btn sm danger" data-need id="sClr">Kosongkan</button><button class="btn sm" data-need id="sFill">Isi shift</button><button class="btn sm ghost" id="sDone">Selesai</button></div>`:''}
-  <div class="xwrap ${adm&&ui.selMode?'selmode':''}" id="xwrap">${schedUsers(ui.ym).length?buildXL(y,m):'<div class="empty">Belum ada member yang ditampilkan.</div>'}</div>
+  ${adm&&ui.selMode?`<div class="selbar" id="selBar"><span id="selN"></span><button class="btn sm ${ui.pan?'':'ghost'}" id="sPan">${ui.pan?'✋ Geser: aktif':'✋ Geser'}</button><button class="btn sm danger" data-need id="sClr">Kosongkan</button><button class="btn sm" data-need id="sFill">Isi shift</button><button class="btn sm ghost" id="sDone">Selesai</button></div>`:''}
+  <div class="xwrap ${adm&&ui.selMode?'selmode':''} ${ui.pan?'pan':''}" id="xwrap">${schedUsers(ui.ym).length?buildXL(y,m):'<div class="empty">Belum ada member yang ditampilkan.</div>'}</div>
   <div class="legend" style="margin:12px 4px"><span><i style="background:#7A1F1F"></i>Libur</span><span><i style="background:#FFE3B8"></i>Izin</span><span><i style="background:#1d1d1d"></i>Request off</span><span><i style="background:#ECEFF5"></i>O = Office</span><span><i style="background:#fff;box-shadow:inset 0 0 0 2px #2B50A8"></i>Lembur otomatis</span><span><b style="color:#B83367">+2</b>&nbsp;Lembur tambahan (jam)</span></div>`;
   $('#pm').onclick=()=>shiftMonth(-1);$('#nm').onclick=()=>shiftMonth(1);
   document.querySelectorAll('.xbar [data-x]').forEach(b=>b.onclick=()=>exportSchedule(b.dataset.x));
   const ib=$('#impBtn');if(ib)ib.onclick=()=>$('#fileIn').click();
   if(adm){$('#tUndo').onclick=doUndo;$('#tClr').onclick=clearForm;$('#tSel').onclick=()=>setSelMode(!ui.selMode);$('#tLock').onclick=lockForm;
-    if(ui.selMode){$('#sClr').onclick=()=>selApply('');$('#sFill').onclick=selPickCode;$('#sDone').onclick=()=>setSelMode(false);}}
+    if(ui.selMode){$('#sClr').onclick=()=>selApply('');$('#sFill').onclick=selPickCode;$('#sPan').onclick=()=>{ui.pan=!ui.pan;keepScroll(rSched);};$('#sDone').onclick=()=>setSelMode(false);}}
   bindXL();if(ui.selMode)updSelUI();
   document.querySelectorAll('.spleg[data-sp]').forEach(x=>x.onclick=specialList);
 }
 function bindXL(){
-  const w=$('#xwrap');if(!w)return;const adm=isAdmin();let timer=null,start=null,longFired=false;
+  ui.draw=false;const w=$('#xwrap');if(!w)return;const adm=isAdmin();let timer=null,start=null,longFired=false;
   const cellOf=e=>e.target.closest&&e.target.closest('td.xc');
-  if(adm&&ui.selMode){   // mode pilih: ketuk = pilih/lepas satu sel, geser = pilih kotak
-    const order=schedUsers(ui.ym).map(u=>u.username);let anchor=null,base=null,moved=false;
-    const at=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest&&el.closest('#xwrap td.xc');};
-    w.onpointerdown=e=>{const td=cellOf(e);if(!td)return;e.preventDefault();try{w.setPointerCapture(e.pointerId)}catch(x){}
-      anchor=[order.indexOf(td.dataset.m),+td.dataset.d,td.dataset.m+'|'+td.dataset.d];base=new Set(ui.sel);moved=false;};
-    const edge=e=>{const r=w.getBoundingClientRect();if(e.clientX>r.right-28)w.scrollLeft+=18;else if(e.clientX<r.left+110&&w.scrollLeft>0)w.scrollLeft-=18;
-      const v=$('#v-sched'),rv=v.getBoundingClientRect();if(e.clientY>rv.bottom-40)v.scrollTop+=14;else if(e.clientY<rv.top+30)v.scrollTop-=14;};
-    const drag=e=>{if(!anchor)return;edge(e);const td=at(e.clientX,e.clientY);if(!td)return;const k=td.dataset.m+'|'+td.dataset.d;if(!moved&&k===anchor[2])return;moved=true;
-      const i2=order.indexOf(td.dataset.m),d2=+td.dataset.d,S=new Set(base);
-      for(let i=Math.min(anchor[0],i2);i<=Math.max(anchor[0],i2);i++)for(let d=Math.min(anchor[1],d2);d<=Math.max(anchor[1],d2);d++)S.add(order[i]+'|'+d);
-      ui.sel=S;updSelUI();};
-    w.onpointermove=drag;
-    w.onpointerup=w.onpointercancel=e=>{if(anchor){drag(e);if(!moved){const k=anchor[2];ui.sel.has(k)?ui.sel.delete(k):ui.sel.add(k);updSelUI();}}anchor=null;};
-    w.onpointerleave=null;w.onclick=e=>e.preventDefault();w.oncontextmenu=e=>e.preventDefault();return;
+  if(adm&&ui.selMode){   // mode pilih: ketuk = pilih/lepas satu sel, gambar kotak = pilih semua sel yang kena kotak
+    const v=$('#v-sched');let s=null;   // s: titik awal (koordinat isi tabel) + posisi jari terakhir
+    // area gambar yang terlihat: kanan kolom nama, bawah bilah pilih, atas bar navigasi
+    const area=()=>{const r=w.getBoundingClientRect(),n=w.querySelector('td.xn').getBoundingClientRect();
+      return {l:Math.max(r.left,n.right),r:r.right,t:Math.max(r.top,$('#selBar').getBoundingClientRect().bottom),b:Math.min(r.bottom,$('nav.tabs').getBoundingClientRect().top)};};
+    const pt=()=>{const r=w.getBoundingClientRect(),a=area(),cl=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));return [cl(s.cx,a.l+1,a.r-1)-r.left+w.scrollLeft,cl(s.cy,a.t+1,a.b-1)-r.top];};
+    const rect=()=>{const [x,y]=pt();return {l:Math.min(x,s.x),t:Math.min(y,s.y),r:Math.max(x,s.x),b:Math.max(y,s.y)};};
+    const frame=()=>{if(!s)return;if(!w.isConnected){s=null;return;}
+      if(s.box){const a=area(),E=36,go=(p,from,lo,hi)=>p>hi-E&&p>from?9:p<lo+E&&p<from?-9:0;   // gulir otomatis di tepi, searah gerakan
+        w.scrollLeft+=go(s.cx,s.sx,a.l,a.r);v.scrollTop+=go(s.cy,s.sy,a.t,a.b);
+        const q=rect();s.box.style.cssText=`left:${q.l}px;top:${q.t}px;width:${q.r-q.l}px;height:${q.b-q.t}px`;}
+      requestAnimationFrame(frame);};
+    const end=()=>{if(s.box)s.box.remove();s=null;ui.draw=false;};
+    w.onpointerdown=e=>{const td=cellOf(e);if(ui.pan||s||e.button||!td)return;
+      e.preventDefault();try{w.setPointerCapture(e.pointerId)}catch(x){}
+      s={id:e.pointerId,k:td.dataset.m+'|'+td.dataset.d,sx:e.clientX,sy:e.clientY,cx:e.clientX,cy:e.clientY};[s.x,s.y]=pt();ui.draw=true;frame();};
+    w.onpointermove=e=>{if(!s||e.pointerId!==s.id)return;s.cx=e.clientX;s.cy=e.clientY;
+      if(!s.box&&Math.hypot(s.cx-s.sx,s.cy-s.sy)>6){s.box=document.createElement('div');s.box.className='marq';w.append(s.box);}};
+    w.onpointerup=e=>{if(!s||e.pointerId!==s.id)return;
+      if(s.box){const q=rect(),o=w.getBoundingClientRect();
+        w.querySelectorAll('td.xc').forEach(td=>{const c=td.getBoundingClientRect(),l=c.left-o.left+w.scrollLeft,t=c.top-o.top;
+          if(l<q.r&&l+c.width>q.l&&t<q.b&&t+c.height>q.t)ui.sel.add(td.dataset.m+'|'+td.dataset.d);});}
+      else ui.sel.has(s.k)?ui.sel.delete(s.k):ui.sel.add(s.k);
+      end();updSelUI();if(dirtyView)keepScroll(render);};
+    w.onpointercancel=e=>{if(s&&e.pointerId===s.id)end();};
+    w.oncontextmenu=e=>e.preventDefault();return;
   }
   w.onpointerdown=e=>{const td=cellOf(e);if(!td)return;longFired=false;start=[e.clientX,e.clientY];
     td.classList.add('press');
@@ -1696,12 +1734,12 @@ function doUndo(){
 }
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&ui.view==='sched'&&isAdmin()&&!$('#sheet').classList.contains('on')&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')){e.preventDefault();doUndo();}});
 
-/* ---------- mode pilih sel (ketuk / geser lalu terapkan) ---------- */
+/* ---------- mode pilih sel (ketuk / gambar area lalu terapkan) ---------- */
 function selKeys(){return [...(ui.sel||new Set())];}
 function updSelUI(){document.querySelectorAll('#xwrap td.xc').forEach(td=>td.classList.toggle('sel',!!(ui.sel&&ui.sel.has(td.dataset.m+'|'+td.dataset.d))));
-  const n=ui.sel?ui.sel.size:0,b=$('#selN');if(b)b.textContent=n?`${n} sel dipilih`:'Ketuk atau geser untuk memilih';
+  const n=ui.sel?ui.sel.size:0,b=$('#selN');if(b)b.textContent=n?`${n} sel dipilih`:ui.pan?'Usap untuk menggulir tabel':'Gambar kotak di area yang mau dipilih';
   document.querySelectorAll('#selBar [data-need]').forEach(x=>x.disabled=!n);}
-function setSelMode(on){ui.selMode=on;ui.sel=new Set();keepScroll(rSched);}
+function setSelMode(on){ui.selMode=on;ui.pan=false;ui.sel=new Set();keepScroll(rSched);}
 function selApply(code){const ks=selKeys();if(!ks.length)return;
   const r=applyCells(ui.ym,ks.map(k=>{const [u,d]=k.split('|');return {u,d:+d,code};}),code?`Isi ${code} pada ${ks.length} sel`:`Kosongkan ${ks.length} sel`);
   ui.sel=new Set();keepScroll(rSched);if(r.done)toast((code?`${r.done} sel diisi ${code}`:`${r.done} sel dikosongkan`)+' · bisa di-Undo');}
@@ -1723,7 +1761,7 @@ function clearForm(){
   <div class="field" id="cfWd"><label>Hari</label><div class="chips" style="flex-wrap:wrap">${HR.map((h,i)=>chip('wd',i,h)).join('')}</div></div>
   <div class="pvt" id="cfPv"></div>
   <button class="btn danger" id="cfGo">Kosongkan</button>
-  <button class="btn ghost" style="margin-top:10px" id="cfSel">▦ Pilih sel sendiri (ketuk / geser)</button>
+  <button class="btn ghost" style="margin-top:10px" id="cfSel">▦ Pilih sel sendiri (ketuk / gambar area)</button>
   <button class="btn ghost" style="margin-top:10px" onclick="closeSheet()">Batal</button>`);
   function days(){const out=[];for(let d=1;d<=n;d++){const wd=(new Date(y,m-1,d).getDay()+6)%7,wi=W.findIndex(w=>w.includes(d));
     if(st.mode==='month'||(st.mode==='week'&&st.wk.has(String(wi)))||(st.mode==='date'&&st.dt.has(String(d)))||(st.mode==='wd'&&st.wd.has(String(wd))))out.push(d);}return out;}
@@ -2106,7 +2144,7 @@ function rMember(){
   <div class="search">${I.search}<input id="mq" placeholder="Cari nama / username" value="${esc(ui.q)}"></div>
   <div class="chips" style="margin-top:12px" id="mrole">${['Semua',...BD.ROLES].map(c=>`<button class="chip ${c===ui.mrole?'on':''}" data-c="${c}">${c} <span style="opacity:.6">${c==='Semua'?users().length:users().filter(u=>u.role===c).length}</span></button>`).join('')}</div>
   ${isSA()?'<div class="banner blue" style="margin-top:12px"><div>Sakelar <b>Jadwal</b> mengatur apakah nama tampil di tabel jadwal dan hasil ekspor. Rekap dan login tidak terpengaruh.</div></div>':'<div class="banner" style="margin-top:12px">Sebagai Admin, Anda dapat menambah akun Member dan mereset passwordnya.</div>'}
-  <div class="sec"><h3>Daftar akun</h3><span class="a">${list.length} orang</span></div>
+  <div class="sec"><h3>Daftar akun <small class="muted" style="font-weight:500">${list.length} orang</small></h3>${isAdmin()?'<button class="a" id="ordBtn">↕ Atur urutan</button>':''}</div>
   ${list.map(u=>{const can=isSA()||u.role==='Member';return `
    <div class="mcard ${u.aktif?'':'off'}"><div class="av" style="background:${avc(u.username)}">${initials(u.nama)}</div>
     <div class="nm" style="flex:1;min-width:0"><b style="display:block;font-size:14px">${esc(u.nama)} <span class="muted" style="font-weight:500;font-size:12px">@${esc(u.username)}</span></b>
@@ -2122,7 +2160,26 @@ function rMember(){
     if(u)u.tampil=on;rMember();
     try{const x=await api('setVisible',{username:un,tampil:on});if(!x.ok){toast(x.error);}else toast(`${u?u.nama:un} ${on?'ditampilkan di':'disembunyikan dari'} jadwal`);}catch(e){toast('Tidak bisa terhubung: '+e.message);}
     sync(true);});
+  const ob=$('#ordBtn');if(ob)ob.onclick=orderForm;
   const ec=$('#editCls');if(ec)ec.onclick=()=>ruleForm(true);
+}
+/* urutan nama di jadwal, ekspor, daftar akun, dan tab Tampilan */
+function orderForm(){
+  const inS=u=>u.tampil!==false&&u.aktif,rest=users().filter(u=>!inS(u)).map(u=>u.username);
+  openSheet(`<h4>Atur urutan member</h4><p class="muted" style="font-size:13px;margin:2px 0 10px">Urutan ini dipakai di tabel jadwal, ekspor, daftar akun, dan spreadsheet Tampilan. Akun yang tidak tampil di jadwal selalu di bawah.</p>
+  <div id="ordList">${users().filter(inS).map(u=>`<div class="orow" data-u="${esc(u.username)}"><i></i><b>${esc(u.nama)}</b><button data-mv="top" aria-label="Ke paling atas">⤒</button><button data-mv="up" aria-label="Naik">▲</button><button data-mv="down" aria-label="Turun">▼</button></div>`).join('')}</div>
+  <div class="err" id="ordErr"></div><button class="btn" style="margin-top:12px" id="ordGo">Simpan urutan</button><button class="btn ghost" style="margin-top:10px" onclick="closeSheet()">Batal</button>`);
+  const L=$('#ordList');
+  L.onclick=e=>{const b=e.target.closest('[data-mv]');if(!b)return;const r=b.parentNode,k=b.dataset.mv;
+    if(k==='top')L.prepend(r);else if(k==='up'&&r.previousElementSibling)r.previousElementSibling.before(r);else if(k==='down'&&r.nextElementSibling)r.nextElementSibling.after(r);};
+  $('#ordGo').onclick=async()=>{
+    if(D.srv&&BD.cmpVer(D.srv,'0.8.8')<0){$('#ordErr').textContent='Server (Code.gs) masih versi '+D.srv+'. Atur urutan butuh Code.gs 0.8.8; minta Super Admin memperbaruinya.';return;}
+    const order=[...L.children].map(r=>r.dataset.u).concat(rest),b=$('#ordGo');b.classList.add('lock');
+    try{const x=await apiQ('setOrder',{order},()=>{D.rules.urut=order;});
+      if(!x.ok){$('#ordErr').textContent=x.error;return;}
+      if(!x.queued)D.rules.urut=x.urut;store(K_CACHE,D);closeSheet();safeRender();
+      toast('Urutan disimpan'+(x.queued?' · di HP, dikirim saat online':''));if(!x.queued)sync(true);}
+    finally{b.classList.remove('lock');}};
 }
 function userForm(id){
   const u=id?userBy(id):{username:'',nama:'',kode:'',kelas:R().classes[0],role:'Member',aktif:true};
@@ -2238,7 +2295,7 @@ function serverForm(){
 function switchServer(old){if(old!==CFG.url){SES=null;store(K_SES,null);D=null;store(K_CACHE,null);show('login');}renderSrvLink();}
 
 /* ================== SHEET / TOAST / BACK ================== */
-function openSheet(html,force){$('#sheetBody').innerHTML=html;$('#sheet').dataset.force=force?'1':'';$('#scrim').classList.add('on');$('#sheet').classList.add('on');}
+function openSheet(html,force){$('#sheetBody').innerHTML=html;$('#sheet').scrollTop=$('#sheetBody').scrollTop=0;$('#sheet').dataset.force=force?'1':'';$('#scrim').classList.add('on');$('#sheet').classList.add('on');}
 function closeSheet(hard){if($('#sheet').dataset.force&&!hard)return;try{document.activeElement.blur()}catch(e){}setTimeout(()=>{$('#phone').scrollTop=0},40);$('#sheet').dataset.force='';$('#scrim').classList.remove('on');$('#sheet').classList.remove('on');if(dirtyView)render();}
 $('#scrim').onclick=()=>closeSheet();
 function confirmSheet(t,d,ok,fn){openSheet(`<h4>${esc(t)}</h4><p class="muted" style="font-size:13px;margin:4px 0 18px">${esc(d)}</p>
